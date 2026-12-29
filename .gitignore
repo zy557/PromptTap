@@ -1,0 +1,10 @@
+/prompts/
+/trash/
+/dist/
+/tests/
+*.ini
+*.exe
+*.res
+*.tmp
+*.lnk
+__pycache__/
