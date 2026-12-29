@@ -32,11 +32,11 @@ static LPCWSTR viewName(void) {
 static HFONT fonts[7];
 static HBRUSH white, paper;
 static HICON logo;
-static int width,height,side,dpi=96,hot=-1;
+static int width,height,side,dpi=96;
 static BOOL dirty,setting,creating,onDemand;
 static WNDPROC origButton,origEdit;
-static LPCWSTR keys[]={ L"Ctrl + Alt + P",L"Ctrl + Alt + K",L"Ctrl + Shift + Space",L"Alt + Shift + P" };
-static LPCWSTR keyLabel(void) { return onDemand ? L"按需模式" : hot>=0 ? keys[hot] : L"未设快捷键"; }
+static WCHAR hotLabel[80]=L"未设快捷键",saveLabel[96]=L"保存";
+static LPCWSTR keyLabel(void) { return onDemand ? L"按需模式" : hotLabel; }
 static HWND child(int id) { return GetDlgItem(win,id); }
 static void fill(HDC dc, RECT r, COLORREF c) {
     SetDCBrushColor(dc,c); FillRect(dc,&r,GetStockObject(DC_BRUSH));
@@ -220,7 +220,7 @@ static LRESULT CALLBACK editProc(HWND h,UINT m,WPARAM w,LPARAM l) {
         r.left=P(2); r.bottom=P(25);
         label(dc,L"输入或粘贴提示词…",r,BODYFONT,GRAY,0);
         OffsetRect(&r,0,P(36));
-        label(dc,L"Ctrl + S 保存",r,NORMAL,MUTED,0);
+        label(dc,saveLabel,r,NORMAL,MUTED,0);
         ReleaseDC(h,dc);
     }
     return result;

@@ -11,9 +11,9 @@
 #include "ui.h"
 #include "templates.h"
 
-enum { TRAYMSG=WM_APP+21, OPENMSG, CMD_SHOW=40, CMD_RELOAD, CMD_TRASH, CMD_HELP, CMD_EXIT, CMD_SHORTCUT, CMD_KEY=50 };
+enum { TRAYMSG=WM_APP+21, OPENMSG, CMD_SHOW=40, CMD_RELOAD, CMD_TRASH, CMD_HELP, CMD_EXIT, CMD_SHORTCUT };
 enum { CMD_DUP=60,CMD_PASTE,CMD_COPY,CMD_RAW,CMD_DEFAULT,CMD_NEWGROUP,CMD_EDIT,CMD_FIND,
-       CMD_EXAMPLES,CMD_ENABLE,CMD_INSERT=80,CMD_SEED=90,CMD_FILTER=100,CMD_GROUP=110 };
+       CMD_ENABLE=69,CMD_GALLERY,CMD_KEYS,CMD_INSERT=80,CMD_FILTER=100,CMD_GROUP=110 };
 static NOTIFYICONDATAW tray;
 static UINT explorerRestart;
 static HWND previous,previousFocus;
@@ -121,7 +121,7 @@ static BOOL saveEditor(void) {
        (view==UNFILED && *draft.group) || (view==CUSTOM && !equal(draft.group,groupName))) view=ALL;
     scan(); filter(path);
     if(!current || lstrcmpW(current->file,path)) {
-        error(L"文件已写入，但暂时无法重新读取。请打开词库检查文件，再按 F5 刷新。");
+        error(L"文件已写入，但暂时无法重新读取。请打开词库检查文件，再刷新词库。");
         return FALSE;
     }
     return TRUE;
@@ -254,26 +254,7 @@ static void updateTray(BOOL create) {
     wsprintfW(tray.szTip,L"PromptTap  ·  %s",keyLabel());
     Shell_NotifyIconW(create?NIM_ADD:NIM_MODIFY,&tray);
 }
-static BOOL registerKey(int n) {
-    const UINT mods[]={MOD_CONTROL|MOD_ALT,MOD_CONTROL|MOD_ALT,MOD_CONTROL|MOD_SHIFT,MOD_ALT|MOD_SHIFT};
-    const UINT vk[]={'P','K',VK_SPACE,'P'};
-    if(hot==n) return TRUE;
-    if(!RegisterHotKey(win,n+1,mods[n]|MOD_NOREPEAT,vk[n])) return FALSE;
-    if(hot>=0) UnregisterHotKey(win,hot+1);
-    hot=n;
-    return TRUE;
-}
-static void setupHotkey(void) {
-    int first=GetPrivateProfileIntW(L"keys",L"index",0,L".\\prompttap.ini");
-    if(first<0 || first>=COUNT(keys)) first=0;
-    for(int i=0;i<COUNT(keys);i++) if(registerKey((first+i)%COUNT(keys))) break;
-    if(hot!=first) {
-        WCHAR message[160];
-        if(hot>=0) wsprintfW(message,L"%s 已被占用，本次使用 %s。\n可在右上角“更多”中切换快捷键。",keys[first],keys[hot]);
-        else lstrcpyW(message,L"快捷键已占用，请单击通知区图标或再次运行 PromptTap。");
-        error(message);
-    }
-}
+#include "shortcuts.h"
 static void openDir(LPCWSTR folder) {
     CreateDirectoryW(folder,NULL);
     WCHAR path[MAX_PATH];
@@ -311,32 +292,29 @@ static void shortcut(void) {
     UnregisterHotKey(win,20);
     if(!writeShortcut(dest)) { error(L"创建快捷方式失败，请检查桌面权限。"); return; }
     SHChangeNotify(SHCNE_CREATE,SHCNF_PATHW,dest,NULL);
-    MessageBoxW(win,L"桌面快捷方式已创建。\n\n请按 Ctrl + Q 退出当前常驻版，再按 Ctrl + Alt + H 试用。"
+    MessageBoxW(win,L"桌面快捷方式已创建。\n\n请在菜单中退出当前常驻版，再按 Ctrl + Alt + H 试用。"
         L"在按需模式下，收起窗口会同时退出进程。\n\n删除桌面快捷方式即可取消。",L"按需启动",MB_OK);
 }
 static void command(int id);
 #include "actions.h"
 static void menu(BOOL fromTray) {
-    HMENU m=CreatePopupMenu(), sub=CreatePopupMenu();
+    HMENU m=CreatePopupMenu();
     if(fromTray) AppendMenuW(m,MF_STRING,CMD_SHOW,L"打开 PromptTap");
     else {
-        AppendMenuW(m,MF_POPUP,(UINT_PTR)examplesMenu(),L"从科研示例新建");
-        AppendMenuW(m,MF_STRING,CMD_DUP,L"创建副本\tCtrl + D");
-        AppendMenuW(m,MF_STRING,CMD_EDIT,L"编辑正文\tCtrl + E");
-        AppendMenuW(m,MF_STRING,CMD_FIND,L"文内查找\tCtrl + L");
-        AppendMenuW(m,MF_STRING,CMD_RELOAD,L"刷新词库\tF5");
+        appendAction(m,CMD_GALLERY,L"浏览模板库…");
+        appendAction(m,CMD_DUP,L"创建副本");
+        appendAction(m,CMD_EDIT,L"编辑正文");
+        appendAction(m,CMD_FIND,L"文内查找");
+        appendAction(m,CMD_RELOAD,L"刷新词库");
         AppendMenuW(m,MF_SEPARATOR,0,NULL);
     }
-    if(!onDemand) {
-        for(int i=0;i<COUNT(keys);i++) AppendMenuW(sub,MF_STRING|(hot==i?MF_CHECKED:0),CMD_KEY+i,keys[i]);
-        AppendMenuW(m,MF_POPUP,(UINT_PTR)sub,L"全局快捷键");
-        AppendMenuW(m,MF_STRING,CMD_SHORTCUT,L"创建按需启动桌面快捷方式");
-    } else DestroyMenu(sub);
+    appendAction(m,CMD_KEYS,L"快捷键设置…");
+    if(!onDemand) AppendMenuW(m,MF_STRING,CMD_SHORTCUT,L"创建按需启动桌面快捷方式");
     AppendMenuW(m,MF_STRING,FOLDER,L"打开词库");
     AppendMenuW(m,MF_STRING,CMD_TRASH,L"打开回收站");
     AppendMenuW(m,MF_STRING,CMD_HELP,L"使用说明");
     AppendMenuW(m,MF_SEPARATOR,0,NULL);
-    AppendMenuW(m,MF_STRING,CMD_EXIT,L"退出 PromptTap\tCtrl + Q");
+    appendAction(m,CMD_EXIT,L"退出 PromptTap");
     POINT pt;
     if(fromTray) GetCursorPos(&pt);
     else {
@@ -354,15 +332,10 @@ static void command(int id) {
         draft.tmpl=TRUE; SetFocus(edit);
         SendMessageW(edit,EM_REPLACESEL,TRUE,(LPARAM)inserts[id-CMD_INSERT]); return;
     }
-    if(id>=CMD_SEED && id<CMD_SEED+COUNT(examples)) { beginDraft(id); return; }
     if(id>=CMD_FILTER && id<=CMD_FILTER+UNFILED) { changeView(id-CMD_FILTER,L""); return; }
-    if(id>=CMD_KEY && id<CMD_KEY+COUNT(keys)) {
-        if(!registerKey(id-CMD_KEY)) { error(L"该组合已被其他程序占用，原来的设置保持不变。"); return; }
-        WCHAR index[]={L'0'+hot,0};
-        if(!WritePrivateProfileStringW(L"keys",L"index",index,L".\\prompttap.ini")) error(L"本次已切换。但未能写入配置，重启后将恢复。");
-        updateTray(FALSE); redraw(); return;
-    }
     switch(id) {
+    case CMD_KEYS: editKeys(); break;
+    case CMD_GALLERY: openGallery(); break;
     case CMD_SHOW: showWindow(); break;
     case CMD_SHORTCUT: shortcut(); break;
     case CLOSEX: hideWindow(); break;
@@ -370,7 +343,7 @@ static void command(int id) {
         if(dirty && !IsWindowVisible(win)) showWindow();
         if(leaveEditor()) DestroyWindow(win);
         break;
-    case NEW: case CMD_DUP: beginDraft(id); break;
+    case NEW: case CMD_DUP: beginDraft(id,NULL); break;
     case FILTERBTN: groups(FALSE); break;
     case CATEGORY: groups(TRUE); break;
     case CMD_NEWGROUP: newGroup(); break;
@@ -411,26 +384,24 @@ static void command(int id) {
     case CLEARBTN: SetWindowTextW(query,L""); focusQuery(); break;
     case CMD_HELP:
         MessageBoxW(win,
-            L"输入关键词或标题拼音首字母，↑ ↓ 选择，回车使用。\n"
-            L"Alt + Enter 仅复制，Shift + Enter 粘贴到原窗口。\n"
-            L"Ctrl + Shift + C 复制未展开的正文。可用右下角箭头更换默认操作。\n\n"
-            L"Ctrl + N 新建   ·   Ctrl + D 副本   ·   Ctrl + S 保存\n"
-            L"F2 标题   ·   Ctrl + E 编辑   ·   Ctrl + P 置顶\n"
-            L"Ctrl + G 筛选   ·   Ctrl + M 分类   ·   Ctrl + T 模板\n"
-            L"Ctrl + F 搜索   ·   Ctrl + L 文内查找   ·   F3 下一处\n"
-            L"Esc 清空搜索、重置分类或收起   ·   Ctrl + Q 退出\n\n"
-            L"从模板菜单选择科研示例或插入变量。使用前可填写并预览，原模板保持不变。\n"
-            L"词库使用 UTF-8 文本，每个文件一条。长文最多 100 万 UTF-16 单元。",
-            L"PromptTap  1.1  ·  使用说明",MB_OK);
+            L"输入关键词或标题拼音首字母，用方向键选择，回车使用。\n"
+            L"正文内 Enter 和 Shift + Enter 都换行。\n\n"
+            L"右上角“快捷键设置”可以查看和重设所有操作组合键。\n"
+            L"右下角箭头可选择仅复制、粘贴到原窗口或更改回车行为。\n\n"
+            L"打开“浏览模板库”搜索示例，选择后生成可编辑草稿。保存后加入个人词库。"
+            L"模板会先预览，再按确认内容复制。每条提示词保存在 prompts 下的一个 UTF-8 文本文件中。",
+            L"PromptTap  1.2  ·  使用说明",MB_OK);
         break;
     }
 }
 
 static BOOL keyDown(MSG *msg) {
     HWND f=GetFocus(); UINT k=(UINT)msg->wParam;
-    BOOL ctrl=GetKeyState(VK_CONTROL)<0;
-    BOOL shift=GetKeyState(VK_SHIFT)<0;
-    if(k==VK_RETURN && msg->message==WM_SYSKEYDOWN) { command(CMD_COPY); return TRUE; }
+    WORD code=chord(k);
+    if(k==VK_RETURN && code==BIND(MOD_SHIFT,VK_RETURN)) {
+        if(f==edit) SendMessageW(edit,EM_REPLACESEL,TRUE,(LPARAM)L"\r\n");
+        return TRUE;
+    }
     if(k==VK_ESCAPE) {
         if(GetWindowTextLengthW(query)) command(CLEARBTN);
         else if(view!=ALL && !dirty) changeView(ALL,L"");
@@ -442,30 +413,23 @@ static BOOL keyDown(MSG *msg) {
         if(next) SetFocus(next);
         return TRUE;
     }
-    if(k==VK_F5) { command(CMD_RELOAD); return TRUE; }
-    if(k==VK_F2) { SetFocus(titleEdit); SendMessageW(titleEdit,EM_SETSEL,0,-1); return TRUE; }
-    if(k==VK_F3) { findInside(FALSE,shift); return TRUE; }
-    if(k==VK_F4) { SetFocus(edit); return TRUE; }
-    if(k==VK_F8) { command(DELETEBTN); return TRUE; }
-    if(ctrl) {
-        switch(k) {
-        case 'E': command(CMD_EDIT); return TRUE;
-        case 'D': command(CMD_DUP); return TRUE;
-        case 'G': command(FILTERBTN); return TRUE;
-        case 'M': command(shift?CMD_NEWGROUP:CATEGORY); return TRUE;
-        case 'P': command(PINBTN); return TRUE;
-        case 'L': command(CMD_FIND); return TRUE;
-        case 'T': command(TEMPLATEBTN); return TRUE;
-        case 'C': if(shift) { command(CMD_RAW); return TRUE; } break;
-        case 'N': command(NEW); return TRUE;
-        case 'F': focusQuery(); return TRUE;
-        case 'S': command(SAVE); return TRUE;
-        case 'Q': command(CMD_EXIT); return TRUE;
-        case VK_RETURN: command(COPYBTN); return TRUE;
-        case 'A':
-            if(f==edit || f==query || f==titleEdit) { SendMessageW(f,EM_SETSEL,0,-1); return TRUE; }
-        }
+    if(code==CT('A') && (f==edit || f==query || f==titleEdit)) {
+        SendMessageW(f,EM_SETSEL,0,-1); return TRUE;
     }
+    int slot=ownerOf(&active,code,0);
+    if(slot>0) {
+        if(msg->lParam&(1L<<30)) return TRUE;
+        int id=bindings[slot].command;
+        switch(id) {
+        case SC_TITLE: SetFocus(titleEdit); SendMessageW(titleEdit,EM_SETSEL,0,-1); break;
+        case SC_EDIT2: SetFocus(edit); break;
+        case SC_SEARCH: focusQuery(); break;
+        case SC_NEXT: case SC_PREV: findInside(FALSE,id==SC_PREV); break;
+        default: command(id); break;
+        }
+        return TRUE;
+    }
+    if(HIBYTE(code)) return FALSE;
     if(f==list && k==VK_DELETE) { command(DELETEBTN); return TRUE; }
     if(f==query && (k==VK_UP || k==VK_DOWN || k==VK_PRIOR || k==VK_NEXT)) {
         int row=(int)SendMessageW(list,LB_GETCURSEL,0,0);
@@ -479,7 +443,7 @@ static BOOL keyDown(MSG *msg) {
             if(dirty) {
                 if(shown) choose(0);
                 else SetFocus(edit);
-            } else command(shift?CMD_PASTE:COPYBTN);
+            } else command(COPYBTN);
         } else if(f && f!=win) command(GetDlgCtrlID(f));
         return TRUE;
     }
@@ -560,7 +524,7 @@ static LRESULT CALLBACK windowProc(HWND h,UINT m,WPARAM w,LPARAM l) {
     case OPENMSG:
     case WM_HOTKEY:
     case WM_CLOSE:
-        if(busy) return 0;
+        if(busy || (m==WM_HOTKEY && (int)w!=registered)) return 0;
         busy=TRUE;
         if(m==TRAYMSG && l==WM_RBUTTONUP) menu(TRUE);
         else if(m==WM_CLOSE || (m==WM_HOTKEY && IsWindowVisible(h) && GetForegroundWindow()==h)) hideWindow();
@@ -569,7 +533,7 @@ static LRESULT CALLBACK windowProc(HWND h,UINT m,WPARAM w,LPARAM l) {
         return 0;
     case WM_DESTROY:
         if(!onDemand) Shell_NotifyIconW(NIM_DELETE,&tray);
-        if(hot>=0) UnregisterHotKey(h,hot+1);
+        if(registered) UnregisterHotKey(h,registered);
         clearData(); PostQuitMessage(0); return 0;
     }
     return DefWindowProcW(h,m,w,l);
@@ -621,11 +585,11 @@ void start(void) {
     tray.hIcon=logo;
     explorerRestart=RegisterWindowMessageW(L"TaskbarCreated");
     pasteDefault=GetPrivateProfileIntW(L"keys",L"paste",0,L".\\prompttap.ini")==1;
-    if(!onDemand) { setupHotkey(); updateTray(TRUE); }
+    setupHotkey(); updateTray(TRUE);
     showWindow();
     MSG msg;
     while(GetMessageW(&msg,NULL,0,0)>0) {
-        if((msg.message==WM_KEYDOWN || (msg.message==WM_SYSKEYDOWN && msg.wParam==VK_RETURN)) && !busy) {
+        if((msg.message==WM_KEYDOWN || msg.message==WM_SYSKEYDOWN) && !busy) {
             busy=TRUE;
             BOOL handled=keyDown(&msg);
             busy=FALSE;

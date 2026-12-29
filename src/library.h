@@ -169,7 +169,7 @@ static BOOL touch(Entry *e) {
     return ok;
 }
 static BOOL discardEntry(void) {
-    if(!existingUnchanged()) { error(L"原文件已改变或已移走。请按 F5 刷新后重试。"); return FALSE; }
+    if(!existingUnchanged()) { error(L"原文件已改变或已移走。请刷新词库后重试。"); return FALSE; }
     CreateDirectoryW(L"trash",NULL);
     WCHAR dst[MAX_PATH]; makeName(dst,BIN,L".txt");
     if(MoveFileW(current->file,dst)) return TRUE;

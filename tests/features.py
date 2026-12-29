@@ -89,7 +89,8 @@ def run(d):
         assert read(title)=='长文小结'
         enter(search,'学术写作 核查结论');assert count()==1 and len(read(edit))>100000
         print('PASS >100k find, duplicate, new category, pin, unpin, original intact')
-        click(91);assert read(title)=='模拟审稿' and '{clipboard}' in read(edit)
+        q=modal(70);enter(field(420),'模拟审稿');dismiss(q)
+        assert read(title)=='模拟审稿' and '{clipboard}' in read(edit)
         enter(title,'评审演练');click(18)
         assert count()==9 and read(title)=='评审演练'
         enter(search,'实验日志')

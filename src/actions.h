@@ -1,5 +1,5 @@
 /* Menus use standard Windows keyboard navigation. Example prompts are unsaved drafts. */
-typedef struct { LPCWSTR name,group,text; } Example;
+typedef struct { LPCWSTR name,group,text,source; } Example;
 static const Example examples[]={
     {L"论文精读",L"论文阅读",
      L"请用[[Input=语言|中文]]梳理下文，回答以下问题。\r\n\r\n"
@@ -21,7 +21,8 @@ static const Example examples[]={
      L"围绕“[[Input=研究问题]]”对照以下文献摘录。以研究对象、假设、方法、数据、主要发现和局限为列生成表格。"
      L"每项标明摘录编号，缺失项写“未报告”。最后列出仍需核对原文的地方。\r\n\r\n{clipboard}"},
     {L"研究想法拆解",L"研究思路",
-     L"围绕“[[Input=研究主题]]”，把下面的想法拆成一个可验证的假设。给出最小实验、对照组、主要指标和足以否定假设的结果。\r\n\r\n{cursor}"}
+     L"围绕“[[Input=研究主题]]”，把下面的想法拆成一个可验证的假设。给出最小实验、对照组、主要指标和足以否定假设的结果。\r\n\r\n{cursor}"},
+#include "catalog.h"
 };
 static LPCWSTR inserts[]={L"[[Input=变量名|默认值]]",L"{clipboard}",L"{date}",L"{time}",L"{datetime}",L"{cursor}"};
 static WCHAR findText[256];
@@ -55,7 +56,7 @@ static void findInside(BOOL prompt,BOOL reverse) {
     if(!GetWindowTextLengthW(edit)) return;
     if(prompt || !*findText) {
         if(GetWindowTextLengthW(query)) GetWindowTextW(query,findText,COUNT(findText));
-        if(!ask(L"在正文中查找   ·   F3 下一处",findText,COUNT(findText))) return;
+        if(!ask(L"在正文中查找",findText,COUNT(findText))) return;
     }
     DWORD a=0,b=0;
     SendMessageW(edit,EM_GETSEL,(WPARAM)&a,(LPARAM)&b);
@@ -103,7 +104,7 @@ static void changeView(int target,LPCWSTR name) {
 static void groups(BOOL assigning) {
     HMENU m=CreatePopupMenu();
     if(assigning) {
-        AppendMenuW(m,MF_STRING,CMD_NEWGROUP,L"新分类…\tCtrl + Shift + M");
+        appendAction(m,CMD_NEWGROUP,L"新分类…");
         AppendMenuW(m,MF_STRING|(!*draft.group?MF_CHECKED:0),CMD_GROUP,L"未分类");
     } else {
         LPCWSTR names[]={L"全部分类",L"仅置顶",L"仅模板",L"未分类"};
@@ -136,14 +137,9 @@ static void groups(BOOL assigning) {
     else if(assigning) setGroup(name);
     else changeView(picked>=CMD_GROUP?CUSTOM:picked-CMD_FILTER,name);
 }
-static HMENU examplesMenu(void) {
-    HMENU m=CreatePopupMenu();
-    for(int i=0;i<COUNT(examples);i++) AppendMenuW(m,MF_STRING,CMD_SEED+i,examples[i].name);
-    return m;
-}
 static void templateMenu(void) {
     HMENU m=CreatePopupMenu();
-    AppendMenuW(m,MF_POPUP,(UINT_PTR)examplesMenu(),L"从科研示例新建");
+    appendAction(m,CMD_GALLERY,L"浏览模板库…");
     AppendMenuW(m,MF_STRING|(draft.tmpl?MF_CHECKED:0),CMD_ENABLE,L"启用模板变量");
     AppendMenuW(m,MF_SEPARATOR,0,NULL);
     LPCWSTR labels[]={L"输入项\t[[Input=变量名|默认值]]",L"剪贴板\t{clipboard}",L"日期\t{date}",
@@ -154,15 +150,15 @@ static void templateMenu(void) {
 }
 static void actionMenu(void) {
     HMENU m=CreatePopupMenu();
-    AppendMenuW(m,MF_STRING,CMD_COPY,L"仅复制\tAlt + Enter");
-    AppendMenuW(m,MF_STRING,CMD_PASTE,L"粘贴到原窗口\tShift + Enter");
-    AppendMenuW(m,MF_STRING,CMD_RAW,L"复制原文（不展开）\tCtrl + Shift + C");
+    appendAction(m,CMD_COPY,L"仅复制");
+    appendAction(m,CMD_PASTE,L"粘贴到原窗口");
+    appendAction(m,CMD_RAW,L"复制原文（不展开）");
     AppendMenuW(m,MF_SEPARATOR,0,NULL);
     AppendMenuW(m,MF_STRING|(pasteDefault?MF_CHECKED:0),CMD_DEFAULT,L"回车默认粘贴");
     int id=runMenu(m,ACTIONS);
     if(id) command(id);
 }
-static void beginDraft(int id) {
+static void beginDraft(int id,const Example *s) {
     if(!leaveEditor()) return;
     Meta meta={0};
     LPWSTR body=NULL;
@@ -171,8 +167,7 @@ static void beginDraft(int id) {
         meta=current->meta; meta.pin=FALSE;
         lstrcpynW(meta.title,current->head,TITLELEN-4); lstrcatW(meta.title,L" · 副本");
         body=contents(edit);
-    } else if(id>=CMD_SEED && id<CMD_SEED+COUNT(examples)) {
-        const Example *s=examples+id-CMD_SEED;
+    } else if(s) {
         lstrcpyW(meta.title,s->name); lstrcpyW(meta.group,s->group); meta.tmpl=TRUE;
     } else if(view==CUSTOM) lstrcpyW(meta.group,groupName);
     else if(view==TEMPLATES) meta.tmpl=TRUE;
@@ -181,8 +176,10 @@ static void beginDraft(int id) {
     setting=TRUE;
     SetWindowTextW(titleEdit,meta.title);
     if(body) SetWindowTextW(edit,body);
-    else if(id>=CMD_SEED && id<CMD_SEED+COUNT(examples)) SetWindowTextW(edit,examples[id-CMD_SEED].text);
+    else if(s) SetWindowTextW(edit,s->text);
     release(body);
     setting=FALSE; dirty=id!=NEW;
     refreshActions(); SetFocus(edit); SendMessageW(edit,EM_SETSEL,0,0);
 }
+
+#include "gallery.h"
