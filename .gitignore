@@ -1,7 +1,10 @@
 /prompts/
 /trash/
 /dist/
-/tests/
+/tests/*
+!/tests/*.py
+!/tests/*.h
+!/tests/*.ps1
 *.ini
 *.exe
 *.res

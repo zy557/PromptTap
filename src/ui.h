@@ -17,8 +17,18 @@
 #define SYMBOL 5
 #define SMALLBOLD 6
 #define COUNT(a) (int)(sizeof(a)/sizeof((a)[0]))
-enum { SEARCH=10, LIST, EDITOR, NEW, MORE, CLOSEX, FOLDER, DELETEBTN, SAVE, COPYBTN, CLEARBTN };
-static HWND query, list, edit, hover;
+enum { SEARCH=10, LIST, EDITOR, NEW, MORE, CLOSEX, FOLDER, DELETEBTN, SAVE, COPYBTN, CLEARBTN,
+       FILTERBTN, CATEGORY, PINBTN, TEMPLATEBTN, ACTIONS, TITLEEDIT };
+static HWND query, list, edit, hover, titleEdit;
+enum { ALL, PINNED, TEMPLATES, UNFILED, CUSTOM };
+static int view;
+static WCHAR groupName[GROUPLEN+1];
+static Meta draft;
+static BOOL pasteDefault;
+static LPCWSTR viewName(void) {
+    LPCWSTR labels[]={L"全部分类",L"已置顶",L"模板",L"未分类",groupName};
+    return labels[view];
+}
 static HFONT fonts[7];
 static HBRUSH white, paper;
 static HICON logo;
@@ -53,6 +63,7 @@ static void makeFonts(void) {
     }
     SendMessageW(query,WM_SETFONT,(WPARAM)fonts[NORMAL],TRUE);
     SendMessageW(edit,WM_SETFONT,(WPARAM)fonts[BODYFONT],TRUE);
+    SendMessageW(titleEdit,WM_SETFONT,(WPARAM)fonts[BOLD],TRUE);
     SendMessageW(list,WM_SETFONT,(WPARAM)fonts[NORMAL],TRUE);
     SendMessageW(list,LB_SETITEMHEIGHT,0,P(42));
 }
@@ -76,12 +87,18 @@ static void layout(void) {
     pos(CLOSEX,width-P(50),P(12),P(34),P(34));
     pos(SEARCH,P(46),P(84),side-P(95),P(23));
     pos(CLEARBTN,side-P(44),P(82),P(24),P(24));
-    pos(LIST,P(10),P(151),side-P(20),height-P(211));
+    pos(FILTERBTN,P(15),P(121),side-P(77),P(32));
+    pos(LIST,P(10),P(159),side-P(20),height-P(219));
     pos(FOLDER,P(12),height-P(49),P(112),P(34));
-    pos(EDITOR,side+P(30),P(84),width-side-P(54),height-P(172));
-    pos(DELETEBTN,side+P(21),height-P(53),P(77),P(36));
-    pos(SAVE,width-P(229),height-P(54),P(72),P(38));
-    pos(COPYBTN,width-P(148),height-P(54),P(124),P(38));
+    pos(TITLEEDIT,side+P(26),P(81),width-side-P(207),P(24));
+    pos(CATEGORY,width-P(172),P(75),P(113),P(32));
+    pos(PINBTN,width-P(53),P(75),P(32),P(32));
+    pos(EDITOR,side+P(26),P(132),width-side-P(45),height-P(212));
+    pos(DELETEBTN,side+P(18),height-P(53),P(67),P(36));
+    pos(TEMPLATEBTN,side+P(91),height-P(53),P(97),P(36));
+    pos(SAVE,width-P(227),height-P(54),P(64),P(38));
+    pos(COPYBTN,width-P(153),height-P(54),P(96),P(38));
+    pos(ACTIONS,width-P(54),height-P(54),P(32),P(38));
     updateScroll();
     InvalidateRect(win,NULL,TRUE);
 }
@@ -104,16 +121,13 @@ static void row(DRAWITEMSTRUCT *d) {
         RECT b=r; InflateRect(&b,-P(1),-P(1));
         box(dc,b,P(7),MINT,(d->itemState&ODS_FOCUS)?RGB(126,167,88):MINT);
     }
-    WCHAR head[180],tm[32];
-    LPCWSTR s=skipSpace(e->body);
-    int i=0;
-    while(*s && *s!='\r' && *s!='\n' && i<COUNT(head)-1) {
-        head[i++]=*s=='\t'?' ':*s; s++;
-    }
-    head[i]=0;
+    WCHAR tm[32];
     prettyTime(e->time,tm);
     int l=r.left+P(13),t=r.top,b=r.right-P(12);
-    label(dc,head,(RECT){l,t,b-P(54),r.bottom},on?BOLD:NORMAL,INK,0);
+    if(e->meta.pin || e->meta.tmpl) {
+        glyph(dc,e->meta.pin?L"\xe840":L"\xe943",l+P(7),(t+r.bottom)/2,TEAL); l+=P(24);
+    }
+    label(dc,e->head,(RECT){l,t,b-P(54),r.bottom},on?BOLD:NORMAL,INK,0);
     label(dc,tm,(RECT){b-P(54),t,b,r.bottom},SM,on?TEAL:MUTED,DT_RIGHT);
 }
 static void button(DRAWITEMSTRUCT *d) {
@@ -122,13 +136,16 @@ static void button(DRAWITEMSTRUCT *d) {
     BOOL down=d->itemState&ODS_SELECTED, focus=d->itemState&ODS_FOCUS;
     BOOL over=hover==d->hwndItem || down;
     BOOL off=(d->itemState&ODS_DISABLED)!=0;
-    COLORREF base=(id==FOLDER)?PAPER:WHITE;
+    COLORREF base=(id==FOLDER || id==FILTERBTN)?PAPER:WHITE;
     COLORREF bg=over&&!off?KEY:base,fg=off?GRAY:MUTED,edge;
     fill(dc,r,base);
-    if(id==COPYBTN) {
+    if(id==COPYBTN || id==ACTIONS) {
         bg=off?KEY:down?RGB(159,213,63):over?RGB(181,240,64):RGB(196,249,86);
         fg=off?GRAY:INK;
-    } else if(id==NEW) {
+    } else if((id==PINBTN && draft.pin) || (id==TEMPLATEBTN && draft.tmpl) ||
+            (id==FILTERBTN && view!=ALL) || (id==CATEGORY && *draft.group)) {
+        bg=MINT; fg=TEAL;
+    } else if(id==NEW || id==CATEGORY) {
         bg=over?KEY:PAPER; fg=INK;
     } else if(id==DELETEBTN && over) {
         bg=RGB(255,238,236); fg=DANGER;
@@ -136,7 +153,14 @@ static void button(DRAWITEMSTRUCT *d) {
     edge=id==SAVE?LINE:bg;
     box(dc,r,P(7),bg,focus?INK:edge);
     int cx=r.right/2,cy=r.bottom/2;
-    if(id==MORE || id==CLOSEX || id==CLEARBTN) {
+    if(id==FILTERBTN || id==CATEGORY || id==TEMPLATEBTN) {
+        LPCWSTR s=id==FILTERBTN?viewName():id==CATEGORY?(*draft.group?draft.group:L"未分类"):
+            (draft.tmpl?L"模板已开":L"模板");
+        label(dc,s,(RECT){P(10),0,r.right-P(27),r.bottom},id==FILTERBTN?BOLD:NORMAL,fg,0);
+        glyph(dc,L"\xe70d",r.right-P(15),cy,fg);
+    } else if(id==PINBTN || id==ACTIONS) {
+        glyph(dc,id==ACTIONS?L"\xe70d":draft.pin?L"\xe77a":L"\xe718",cx,cy,fg);
+    } else if(id==MORE || id==CLOSEX || id==CLEARBTN) {
         glyph(dc,id==MORE?L"\xe712":L"\xe711",cx,cy,fg);
     } else if(id==NEW) {
         glyph(dc,L"\xe710",P(22),cy,fg);
@@ -144,10 +168,10 @@ static void button(DRAWITEMSTRUCT *d) {
     } else if(id==SAVE) {
         label(dc,L"保存",r,NORMAL,fg,DT_CENTER);
     } else if(id==COPYBTN) {
-        if(dirty) label(dc,L"保存并复制",r,BOLD,fg,DT_CENTER);
+        if(dirty) label(dc,pasteDefault?L"保存并粘贴":L"保存并复制",r,BOLD,fg,DT_CENTER);
         else {
-            label(dc,L"复制",(RECT){P(30),0,r.right,r.bottom},BOLD,fg,0);
-            glyph(dc,L"\xe751",P(84),cy,fg);
+            label(dc,pasteDefault?L"粘贴":L"复制",(RECT){P(18),0,r.right,r.bottom},BOLD,fg,0);
+            glyph(dc,L"\xe751",P(69),cy,fg);
         }
     } else {
         glyph(dc,id==FOLDER?L"\xe8da":L"\xe74d",P(18),cy,fg);
@@ -167,18 +191,19 @@ static void background(HDC dc) {
     box(dc,(RECT){P(15),P(76),a-P(15),P(114)},P(8),WHITE,GetFocus()==query?RGB(84,98,76):LINE);
     glyph(dc,L"\xe721",P(32),P(95),MUTED);
     WCHAR buf[120];
-    wsprintfW(buf,GetWindowTextLengthW(query)?L"搜索结果   %d":L"最近   %d",shown);
-    label(dc,buf,(RECT){P(23),P(118),a-P(20),P(151)},SM,MUTED,0);
+    wsprintfW(buf,L"%d",shown);
+    label(dc,buf,(RECT){a-P(61),P(120),a-P(22),P(153)},SM,MUTED,DT_RIGHT);
     if(skipped) {
-        wsprintfW(buf,L"%d 个文件未载入",skipped);
-        label(dc,buf,(RECT){a-P(139),P(118),a-P(18),P(151)},SM,DANGER,DT_RIGHT);
+        wsprintfW(buf,L"跳过 %d 个文件",skipped);
+        label(dc,buf,(RECT){P(130),h-P(49),a-P(17),h-P(15)},SM,DANGER,DT_RIGHT);
     }
+    fill(dc,(RECT){a+P(24),P(116),w-P(24),P(116)+1},LINE);
     if(!shown) {
         int y=(h+P(91))/2;
         label(dc,total?L"没有匹配的提示词":L"还没有提示词",(RECT){0,y-P(16),a,y+P(16)},NORMAL,MUTED,DT_CENTER);
     }
     fill(dc,(RECT){a+P(24),h-P(70),w-P(24),h-P(70)+1},LINE);
-    if(dirty) label(dc,L"未保存",(RECT){a+P(30),h-P(54),w-P(238),h-P(16)},SM,MUTED,0);
+    if(dirty) label(dc,L"未保存",(RECT){a+P(24),h-P(54),a+P(90),h-P(16)},SM,MUTED,0);
 }
 static LRESULT CALLBACK buttonProc(HWND h,UINT m,WPARAM w,LPARAM l) {
     if(m==WM_MOUSEMOVE && hover!=h) {
@@ -209,12 +234,16 @@ static void createUI(void) {
     white=CreateSolidBrush(WHITE); paper=CreateSolidBrush(PAPER);
     query=control(L"EDIT",L"",ES_AUTOHSCROLL,SEARCH);
     SendMessageW(query,EM_SETLIMITTEXT,255,0);
-    SendMessageW(query,EM_SETCUEBANNER,TRUE,(LPARAM)L"搜索提示词");
+    SendMessageW(query,EM_SETCUEBANNER,TRUE,(LPARAM)L"搜索正文、标题或首字母");
     list=control(L"LISTBOX",L"",LBS_NOTIFY|LBS_NODATA|LBS_OWNERDRAWFIXED|LBS_NOINTEGRALHEIGHT|WS_VSCROLL,LIST);
+    titleEdit=control(L"EDIT",L"",ES_AUTOHSCROLL,TITLEEDIT);
+    SendMessageW(titleEdit,EM_SETLIMITTEXT,TITLELEN,0);
+    SendMessageW(titleEdit,EM_SETCUEBANNER,TRUE,(LPARAM)L"标题（选填，不复制）");
     edit=control(L"EDIT",L"",ES_MULTILINE|ES_AUTOVSCROLL|ES_WANTRETURN|WS_VSCROLL,EDITOR);
     SendMessageW(edit,EM_SETLIMITTEXT,MAXCHARS,0);
     origEdit=(WNDPROC)SetWindowLongPtrW(edit,GWLP_WNDPROC,(LONG_PTR)editProc);
-    LPCWSTR names[]={ L"新建",L"更多选项",L"收起",L"打开词库",L"删除",L"保存",L"复制并收起",L"清空搜索" };
+    LPCWSTR names[]={ L"新建",L"更多选项",L"收起",L"打开词库",L"删除",L"保存",L"使用提示词",L"清空搜索",
+        L"筛选分类",L"设置分类",L"置顶或取消置顶",L"模板与变量",L"复制与粘贴选项" };
     for(int i=0;i<COUNT(names);i++) {
         HWND b=control(L"BUTTON",names[i],BS_OWNERDRAW,NEW+i);
         origButton=(WNDPROC)SetWindowLongPtrW(b,GWLP_WNDPROC,(LONG_PTR)buttonProc);

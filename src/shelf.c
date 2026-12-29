@@ -6,13 +6,18 @@
 #include <shellapi.h>
 #include <shlobj.h>
 #include <stdlib.h>
+#include <wchar.h>
 #include "library.h"
 #include "ui.h"
+#include "templates.h"
 
 enum { TRAYMSG=WM_APP+21, OPENMSG, CMD_SHOW=40, CMD_RELOAD, CMD_TRASH, CMD_HELP, CMD_EXIT, CMD_SHORTCUT, CMD_KEY=50 };
+enum { CMD_DUP=60,CMD_PASTE,CMD_COPY,CMD_RAW,CMD_DEFAULT,CMD_NEWGROUP,CMD_EDIT,CMD_FIND,
+       CMD_EXAMPLES,CMD_ENABLE,CMD_INSERT=80,CMD_SEED=90,CMD_FILTER=100,CMD_GROUP=110 };
 static NOTIFYICONDATAW tray;
 static UINT explorerRestart;
-static HWND previous;
+static HWND previous,previousFocus;
+static DWORD previousPid;
 static BOOL busy;
 static WCHAR className[64];
 
@@ -25,14 +30,29 @@ static void refreshActions(void) {
     EnableWindow(child(SAVE),dirty && text);
     updateScroll();
     EnableWindow(child(COPYBTN),text);
+    EnableWindow(child(ACTIONS),text);
     ShowWindow(child(DELETEBTN),current && !dirty?SW_SHOWNA:SW_HIDE);
+    for(int i=CATEGORY;i<=ACTIONS;i++) InvalidateRect(child(i),NULL,FALSE);
     InvalidateRect(child(COPYBTN),NULL,FALSE);
     InvalidateRect(win,&(RECT){side+1,height-P(69),width,height},FALSE);
 }
 static void selectRow(int row) {
-    current=(row>=0 && row<shown)?hits[row]:NULL;
+    Entry *next=(row>=0 && row<shown)?hits[row]:NULL;
+    if(current!=next) uncache(current);
+    current=next;
+    if(current && !current->raw) {
+        current->raw=loadFile(current->file);
+        if(current->raw) describe(current);
+        if(!current->raw || lstrlenW(current->body)>MAXCHARS) {
+            uncache(current); current=NULL; skipped++;
+        }
+    }
     SendMessageW(list,LB_SETCURSEL,current?row:-1,0);
     setting=TRUE;
+    ZeroMemory(&draft,sizeof(draft));
+    if(current) draft=current->meta;
+    else if(view==CUSTOM) lstrcpyW(draft.group,groupName);
+    SetWindowTextW(titleEdit,draft.title);
     SetWindowTextW(edit,current?current->body:L"");
     SendMessageW(edit,EM_SETSEL,0,0);
     SendMessageW(edit,EM_SCROLLCARET,0,0);
@@ -48,8 +68,9 @@ static void filter(LPCWSTR selected) {
     shown=0;
     for(int i=0;i<total;i++) {
         Entry *e=items[i];
-        if(!*s || FindStringOrdinal(FIND_FROMSTART,e->body,-1,s,-1,TRUE)>=0 ||
-            FindStringOrdinal(FIND_FROMSTART,e->file+8,-1,s,-1,TRUE)>=0) hits[shown++]=e;
+        if((view==PINNED && !e->meta.pin) || (view==TEMPLATES && !e->meta.tmpl) ||
+           (view==UNFILED && *e->meta.group) || (view==CUSTOM && !equal(e->meta.group,groupName))) continue;
+        if(matches(e,s)) hits[shown++]=e;
     }
     SendMessageW(list,LB_SETCOUNT,shown,0);
     ShowWindow(list,shown?SW_SHOWNA:SW_HIDE);
@@ -59,6 +80,7 @@ static void filter(LPCWSTR selected) {
     else selectRow(row<0 && shown?0:row);
     if(row<0) SendMessageW(list,LB_SETTOPINDEX,0,0);
     InvalidateRect(list,NULL,TRUE);
+    InvalidateRect(child(FILTERBTN),NULL,TRUE);
     redraw();
 }
 static void resetQuery(void) {
@@ -77,6 +99,8 @@ static void focusQuery(void) {
 }
 static BOOL saveEditor(void) {
     if(!dirty) return current!=NULL;
+    GetWindowTextW(titleEdit,draft.title,COUNT(draft.title)); trim(draft.title);
+    if(!GetWindowTextLengthW(edit)) { SetFocus(edit); error(L"请先输入正文。"); return FALSE; }
     BOOL replace=current!=NULL;
     if(replace && !existingUnchanged()) {
         if(MessageBoxW(win,L"这条提示词在外部被修改或移走了。\n要保留外部改动，并将你的编辑另存为新条目吗？",
@@ -85,11 +109,17 @@ static BOOL saveEditor(void) {
     }
     WCHAR path[MAX_PATH];
     if(replace) lstrcpyW(path,current->file);
-    LPWSTR s=contents(edit);
+    LPWSTR body=contents(edit);
+    if(!*skipSpace(body)) { release(body); error(L"正文不能为空。"); return FALSE; }
+    LPWSTR s=encodeEntry(body,&draft);
+    release(body);
     BOOL ok=writeEntry(s,path,replace);
     release(s);
     if(!ok) return FALSE;
-    dirty=FALSE; resetQuery(); scan(); filter(path);
+    dirty=FALSE; resetQuery();
+    if((view==PINNED && !draft.pin) || (view==TEMPLATES && !draft.tmpl) ||
+       (view==UNFILED && *draft.group) || (view==CUSTOM && !equal(draft.group,groupName))) view=ALL;
+    scan(); filter(path);
     if(!current || lstrcmpW(current->file,path)) {
         error(L"文件已写入，但暂时无法重新读取。请打开词库检查文件，再按 F5 刷新。");
         return FALSE;
@@ -101,7 +131,7 @@ static BOOL leaveEditor(void) {
     int answer=MessageBoxW(win,L"当前提示词还没有保存。要保存更改吗？\n\n选择“否”将放弃本次编辑。",L"PromptTap",
         MB_YESNOCANCEL|MB_ICONQUESTION);
     if(answer==IDYES) return saveEditor();
-    if(answer==IDNO) { dirty=FALSE; return TRUE; }
+    if(answer==IDNO) { dirty=FALSE; selectRow(current?findRow(current->file):-1); return TRUE; }
     return FALSE;
 }
 static void choose(int index) {
@@ -142,33 +172,82 @@ static void hideWindow(void) {
     if(onDemand) { DestroyWindow(win); return; }
     ShowWindow(win,SW_HIDE);
     if(!dirty) {
-        setting=TRUE; resetQuery(); selectRow(-1);
+        view=ALL; resetQuery(); selectRow(-1);
         SendMessageW(list,LB_SETCOUNT,0,0);
         clearData(); creating=FALSE; setting=FALSE;
     }
 }
 static void showWindow(void) {
     HWND from=GetForegroundWindow();
-    if(from!=win) previous=from;
+    if(from!=win) {
+        previous=from; previousFocus=NULL; previousPid=0;
+        GUITHREADINFO g={sizeof(g)};
+        DWORD tid=from?GetWindowThreadProcessId(from,&previousPid):0;
+        if(tid && GetGUIThreadInfo(tid,&g)) previousFocus=g.hwndFocus;
+    }
     if(!dirty) reload(FALSE);
     ShowWindow(win,SW_SHOWNORMAL);
     SetForegroundWindow(win);
     if(dirty || !total) SetFocus(edit); else focusQuery();
     SetTimer(win,1,550,NULL);
 }
-static void copyPrompt(void) {
+static BOOL pasteTarget(void) {
+    DWORD pid=0;
+    if(!previous || !previousFocus || GetForegroundWindow()!=previous) return FALSE;
+    DWORD tid=GetWindowThreadProcessId(previous,&pid);
+    GUITHREADINFO g={sizeof(g)};
+    return tid && pid==previousPid && pid!=GetCurrentProcessId() &&
+        GetGUIThreadInfo(tid,&g) && g.hwndFocus==previousFocus && !g.hwndMenuOwner && !g.hwndMoveSize;
+}
+static BOOL sendPaste(DWORD sequence,int back) {
+    /* Never redirect a paste to a newly focused application or into a menu. */
+    for(int i=0;i<50;i++) {
+        if(GetClipboardSequenceNumber()!=sequence) return FALSE;
+        if(!(0x8000&(GetAsyncKeyState(VK_CONTROL)|GetAsyncKeyState(VK_MENU)|
+            GetAsyncKeyState(VK_SHIFT)|GetAsyncKeyState(VK_RETURN)|GetAsyncKeyState(VK_LWIN)|GetAsyncKeyState(VK_RWIN)))
+            && pasteTarget()) break;
+        Sleep(10);
+        if(i==49) return FALSE;
+    }
+    UINT count=4+back*2;
+    INPUT *keys=alloc(sizeof(INPUT)*count);
+    for(UINT i=0;i<count;i++) {
+        keys[i].type=INPUT_KEYBOARD;
+        keys[i].ki.wVk=i>=4?VK_LEFT:(i==0 || i==3)?VK_CONTROL:'V';
+        keys[i].ki.dwFlags=(i>=4?KEYEVENTF_EXTENDEDKEY:0) |
+            ((i==2 || i==3 || (i>=4 && i%2))?KEYEVENTF_KEYUP:0);
+    }
+    BOOL ok=pasteTarget() && sequence==GetClipboardSequenceNumber() && SendInput(count,keys,sizeof(INPUT))==count;
+    release(keys); return ok;
+}
+static void copyPrompt(BOOL paste,BOOL raw) {
     if(!GetWindowTextLengthW(edit)) { SetFocus(edit); return; }
-    if(dirty && !saveEditor()) return;
-    if(!current) return;
+    LPWSTR payload=contents(edit);
+    int back=0;
+    if(draft.tmpl && !raw) {
+        LPWSTR expanded=runTemplate(payload,paste,&back);
+        release(payload); payload=expanded;
+        if(!payload) return;
+    }
+    if((dirty && !saveEditor()) || !current) { release(payload); return; }
     if(!existingUnchanged()) {
+        release(payload);
         error(L"文件已被外部修改，已重新加载。请确认内容后再复制。");
         reload(TRUE); return;
     }
-    if(!clipboard(current->body)) {
+    BOOL ok=clipboard(payload);
+    release(payload);
+    if(!ok) {
         error(L"无法访问剪贴板，请稍后重试。"); return;
     }
+    DWORD sequence=GetClipboardSequenceNumber();
     if(!touch(current)) error(L"已复制，但未能更新时间。请检查文件权限。");
+    if(paste && (!previousFocus || !IsWindow(previous))) {
+        error(L"已复制。未找到原输入框，请手动粘贴。"); paste=FALSE;
+    }
     hideWindow();
+    if(paste && !sendPaste(sequence,back))
+        MessageBoxW(NULL,L"未能确认原输入框或剪贴板已变化，已停止自动粘贴。请检查后手动粘贴。",L"PromptTap",MB_OK);
 }
 static void updateTray(BOOL create) {
     if(onDemand) return;
@@ -236,10 +315,18 @@ static void shortcut(void) {
         L"在按需模式下，收起窗口会同时退出进程。\n\n删除桌面快捷方式即可取消。",L"按需启动",MB_OK);
 }
 static void command(int id);
+#include "actions.h"
 static void menu(BOOL fromTray) {
     HMENU m=CreatePopupMenu(), sub=CreatePopupMenu();
     if(fromTray) AppendMenuW(m,MF_STRING,CMD_SHOW,L"打开 PromptTap");
-    else AppendMenuW(m,MF_STRING,CMD_RELOAD,L"刷新词库\tF5");
+    else {
+        AppendMenuW(m,MF_POPUP,(UINT_PTR)examplesMenu(),L"从科研示例新建");
+        AppendMenuW(m,MF_STRING,CMD_DUP,L"创建副本\tCtrl + D");
+        AppendMenuW(m,MF_STRING,CMD_EDIT,L"编辑正文\tCtrl + E");
+        AppendMenuW(m,MF_STRING,CMD_FIND,L"文内查找\tCtrl + L");
+        AppendMenuW(m,MF_STRING,CMD_RELOAD,L"刷新词库\tF5");
+        AppendMenuW(m,MF_SEPARATOR,0,NULL);
+    }
     if(!onDemand) {
         for(int i=0;i<COUNT(keys);i++) AppendMenuW(sub,MF_STRING|(hot==i?MF_CHECKED:0),CMD_KEY+i,keys[i]);
         AppendMenuW(m,MF_POPUP,(UINT_PTR)sub,L"全局快捷键");
@@ -263,6 +350,12 @@ static void menu(BOOL fromTray) {
     if(chosen) command(chosen);
 }
 static void command(int id) {
+    if(id>=CMD_INSERT && id<CMD_INSERT+COUNT(inserts)) {
+        draft.tmpl=TRUE; SetFocus(edit);
+        SendMessageW(edit,EM_REPLACESEL,TRUE,(LPARAM)inserts[id-CMD_INSERT]); return;
+    }
+    if(id>=CMD_SEED && id<CMD_SEED+COUNT(examples)) { beginDraft(id); return; }
+    if(id>=CMD_FILTER && id<=CMD_FILTER+UNFILED) { changeView(id-CMD_FILTER,L""); return; }
     if(id>=CMD_KEY && id<CMD_KEY+COUNT(keys)) {
         if(!registerKey(id-CMD_KEY)) { error(L"该组合已被其他程序占用，原来的设置保持不变。"); return; }
         WCHAR index[]={L'0'+hot,0};
@@ -277,13 +370,34 @@ static void command(int id) {
         if(dirty && !IsWindowVisible(win)) showWindow();
         if(leaveEditor()) DestroyWindow(win);
         break;
-    case NEW:
-        if(!leaveEditor()) break;
-        resetQuery(); filter(NULL); selectRow(-1); SetFocus(edit); break;
+    case NEW: case CMD_DUP: beginDraft(id); break;
+    case FILTERBTN: groups(FALSE); break;
+    case CATEGORY: groups(TRUE); break;
+    case CMD_NEWGROUP: newGroup(); break;
+    case PINBTN:
+        draft.pin=!draft.pin;
+        if(current || dirty) dirtyMeta(); else refreshActions();
+        break;
+    case CMD_ENABLE:
+        draft.tmpl=!draft.tmpl;
+        if(current || dirty) dirtyMeta(); else refreshActions();
+        break;
+    case TEMPLATEBTN: templateMenu(); break;
+    case ACTIONS: actionMenu(); break;
+    case CMD_DEFAULT:
+        pasteDefault=!pasteDefault;
+        if(!WritePrivateProfileStringW(L"keys",L"paste",pasteDefault?L"1":L"0",L".\\prompttap.ini"))
+            error(L"本次已切换，未能保存默认操作。");
+        refreshActions(); break;
+    case CMD_EDIT: SetFocus(edit); break;
+    case CMD_FIND: findInside(TRUE,FALSE); break;
     case SAVE:
         if(dirty && saveEditor()) focusQuery();
         break;
-    case COPYBTN: copyPrompt(); break;
+    case COPYBTN: copyPrompt(pasteDefault,FALSE); break;
+    case CMD_COPY: copyPrompt(FALSE,FALSE); break;
+    case CMD_PASTE: copyPrompt(TRUE,FALSE); break;
+    case CMD_RAW: copyPrompt(FALSE,TRUE); break;
     case DELETEBTN:
         if(current && !dirty && MessageBoxW(win,L"将这条提示词移到回收站？\n可以在“更多”中打开回收站找回。",
             L"删除提示词",MB_OKCANCEL|MB_ICONQUESTION|MB_DEFBUTTON2)==IDOK && discardEntry()) {
@@ -297,12 +411,17 @@ static void command(int id) {
     case CLEARBTN: SetWindowTextW(query,L""); focusQuery(); break;
     case CMD_HELP:
         MessageBoxW(win,
-            L"搜索框中按 ↑ ↓ 选择，Enter 复制并收起。\n双击列表也能复制。回到目标位置按 Ctrl + V 粘贴。\n\n"
-            L"Ctrl + N   新建\tCtrl + F   搜索\nCtrl + S   保存\tCtrl + Enter   保存并复制\n"
-            L"Esc   清空搜索或收起\tCtrl + Q   退出\n\n"
-            L"新建、保存、复制后回到顶部。收起时保留未保存的草稿，退出前请保存。\n\n"
-            L"智能体可以直接在 prompts 目录中写入 UTF-8 编码的 .txt 文件，每个文件一条。"
-            L"空白、编码有误、超出 100 万个 UTF-16 单元或被占用的文件可能无法载入。",L"PromptTap  ·  使用说明",MB_OK);
+            L"输入关键词或标题拼音首字母，↑ ↓ 选择，回车使用。\n"
+            L"Alt + Enter 仅复制，Shift + Enter 粘贴到原窗口。\n"
+            L"Ctrl + Shift + C 复制未展开的正文。可用右下角箭头更换默认操作。\n\n"
+            L"Ctrl + N 新建   ·   Ctrl + D 副本   ·   Ctrl + S 保存\n"
+            L"F2 标题   ·   Ctrl + E 编辑   ·   Ctrl + P 置顶\n"
+            L"Ctrl + G 筛选   ·   Ctrl + M 分类   ·   Ctrl + T 模板\n"
+            L"Ctrl + F 搜索   ·   Ctrl + L 文内查找   ·   F3 下一处\n"
+            L"Esc 清空搜索、重置分类或收起   ·   Ctrl + Q 退出\n\n"
+            L"从模板菜单选择科研示例或插入变量。使用前可填写并预览，原模板保持不变。\n"
+            L"词库使用 UTF-8 文本，每个文件一条。长文最多 100 万 UTF-16 单元。",
+            L"PromptTap  1.1  ·  使用说明",MB_OK);
         break;
     }
 }
@@ -310,8 +429,11 @@ static void command(int id) {
 static BOOL keyDown(MSG *msg) {
     HWND f=GetFocus(); UINT k=(UINT)msg->wParam;
     BOOL ctrl=GetKeyState(VK_CONTROL)<0;
+    BOOL shift=GetKeyState(VK_SHIFT)<0;
+    if(k==VK_RETURN && msg->message==WM_SYSKEYDOWN) { command(CMD_COPY); return TRUE; }
     if(k==VK_ESCAPE) {
         if(GetWindowTextLengthW(query)) command(CLEARBTN);
+        else if(view!=ALL && !dirty) changeView(ALL,L"");
         else hideWindow();
         return TRUE;
     }
@@ -321,30 +443,43 @@ static BOOL keyDown(MSG *msg) {
         return TRUE;
     }
     if(k==VK_F5) { command(CMD_RELOAD); return TRUE; }
+    if(k==VK_F2) { SetFocus(titleEdit); SendMessageW(titleEdit,EM_SETSEL,0,-1); return TRUE; }
+    if(k==VK_F3) { findInside(FALSE,shift); return TRUE; }
+    if(k==VK_F4) { SetFocus(edit); return TRUE; }
+    if(k==VK_F8) { command(DELETEBTN); return TRUE; }
     if(ctrl) {
         switch(k) {
+        case 'E': command(CMD_EDIT); return TRUE;
+        case 'D': command(CMD_DUP); return TRUE;
+        case 'G': command(FILTERBTN); return TRUE;
+        case 'M': command(shift?CMD_NEWGROUP:CATEGORY); return TRUE;
+        case 'P': command(PINBTN); return TRUE;
+        case 'L': command(CMD_FIND); return TRUE;
+        case 'T': command(TEMPLATEBTN); return TRUE;
+        case 'C': if(shift) { command(CMD_RAW); return TRUE; } break;
         case 'N': command(NEW); return TRUE;
         case 'F': focusQuery(); return TRUE;
         case 'S': command(SAVE); return TRUE;
         case 'Q': command(CMD_EXIT); return TRUE;
         case VK_RETURN: command(COPYBTN); return TRUE;
         case 'A':
-            if(f==edit || f==query) { SendMessageW(f,EM_SETSEL,0,-1); return TRUE; }
+            if(f==edit || f==query || f==titleEdit) { SendMessageW(f,EM_SETSEL,0,-1); return TRUE; }
         }
     }
     if(f==list && k==VK_DELETE) { command(DELETEBTN); return TRUE; }
     if(f==query && (k==VK_UP || k==VK_DOWN || k==VK_PRIOR || k==VK_NEXT)) {
         int row=(int)SendMessageW(list,LB_GETCURSEL,0,0);
-        int delta=(k==VK_UP || k==VK_DOWN)?1:max(1,(height-P(211))/P(42));
+        int delta=(k==VK_UP || k==VK_DOWN)?1:max(1,(height-P(219))/P(42));
         if(k==VK_UP || k==VK_PRIOR) delta=-delta;
         choose(max(0,min(row+delta,shown-1))); return TRUE;
     }
     if(k==VK_RETURN && f!=edit) {
-        if(f==query || f==list) {
+        if(f==titleEdit) SetFocus(edit);
+        else if(f==query || f==list) {
             if(dirty) {
                 if(shown) choose(0);
                 else SetFocus(edit);
-            } else command(COPYBTN);
+            } else command(shift?CMD_PASTE:COPYBTN);
         } else if(f && f!=win) command(GetDlgCtrlID(f));
         return TRUE;
     }
@@ -395,14 +530,11 @@ static LRESULT CALLBACK windowProc(HWND h,UINT m,WPARAM w,LPARAM l) {
     case WM_LBUTTONDOWN:
         if(LOWORD(l)<side && HIWORD(l)>P(76) && HIWORD(l)<P(114)) SetFocus(query);
         return 0;
-    case WM_ACTIVATE:
-        if(LOWORD(w)!=WA_INACTIVE && l && (HWND)l!=win && GetWindow((HWND)l,GW_OWNER)!=win) previous=(HWND)l;
-        return 0;
     case WM_COMMAND: {
         int id=LOWORD(w),note=HIWORD(w);
         if(setting) return 0;
-        if(id==EDITOR && note==EN_CHANGE) {
-            dirty=TRUE; refreshActions(); InvalidateRect(edit,NULL,TRUE); return 0;
+        if((id==EDITOR || id==TITLEEDIT) && note==EN_CHANGE) {
+            dirty=TRUE; refreshActions(); return 0;
         }
         if(id==EDITOR && (note==EN_MAXTEXT || note==EN_ERRSPACE)) {
             error(L"输入超出容量，部分文字没有载入，请缩短后再保存。"); return 0;
@@ -479,7 +611,7 @@ void start(void) {
     if(!RegisterClassW(&wc)) ExitProcess(1);
     dpi=GetDpiForSystem();
     RECT area; SystemParametersInfoW(SPI_GETWORKAREA,0,&area,0);
-    int w=min(P(812),area.right-area.left),h=min(P(508),area.bottom-area.top);
+    int w=min(P(812),area.right-area.left),h=min(P(516),area.bottom-area.top);
     win=CreateWindowExW(WS_EX_APPWINDOW,className,L"PromptTap",
         WS_POPUP|WS_THICKFRAME|WS_SYSMENU|WS_CLIPCHILDREN,
         (area.left+area.right-w)/2,(area.top+area.bottom-h)/2,w,h,NULL,NULL,inst,NULL);
@@ -488,11 +620,12 @@ void start(void) {
     tray.uFlags=NIF_ICON|NIF_TIP|NIF_MESSAGE; tray.uCallbackMessage=TRAYMSG;
     tray.hIcon=logo;
     explorerRestart=RegisterWindowMessageW(L"TaskbarCreated");
+    pasteDefault=GetPrivateProfileIntW(L"keys",L"paste",0,L".\\prompttap.ini")==1;
     if(!onDemand) { setupHotkey(); updateTray(TRUE); }
     showWindow();
     MSG msg;
     while(GetMessageW(&msg,NULL,0,0)>0) {
-        if(msg.message==WM_KEYDOWN && !busy) {
+        if((msg.message==WM_KEYDOWN || (msg.message==WM_SYSKEYDOWN && msg.wParam==VK_RETURN)) && !busy) {
             busy=TRUE;
             BOOL handled=keyDown(&msg);
             busy=FALSE;

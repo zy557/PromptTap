@@ -2,13 +2,7 @@
 #define DIR L"prompts\\"
 #define BIN L"trash\\"
 #define MAXCHARS 1000000
-typedef struct {
-    WCHAR file[MAX_PATH];
-    FILETIME time;
-    WCHAR *body;
-} Entry;
-
-static Entry **items, **hits, *current;
+#define FILELIMIT (MAXCHARS+140)
 static int total, shown, skipped;
 static HANDLE changes;
 static HWND win;
@@ -41,14 +35,14 @@ static LPWSTR loadFile(LPCWSTR path) {
     if (f == INVALID_HANDLE_VALUE) return NULL;
     LARGE_INTEGER size;
     LPWSTR out = NULL;
-    if (GetFileSizeEx(f,&size) && size.QuadPart > 0 && size.QuadPart <= MAXCHARS * 3 + 3) {
+    if (GetFileSizeEx(f,&size) && size.QuadPart > 0 && size.QuadPart <= FILELIMIT * 3 + 3) {
         DWORD n = size.LowPart, got = 0;
         BYTE *b = alloc(n + 3);
         if (ReadFile(f,b,n,&got,NULL) && got == n) {
             int bom = b[0]==0xef && b[1]==0xbb && b[2]==0xbf ? 3 : 0;
             LPSTR p = (LPSTR)b + bom;
             int m = MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,p,n-bom,NULL,0);
-            if (m && m <= MAXCHARS) {
+            if (m && m <= FILELIMIT) {
                 LPWSTR u = alloc((m+1)*2);
                 MultiByteToWideChar(CP_UTF8,MB_ERR_INVALID_CHARS,p,n-bom,u,m);
                 int k = m;
@@ -57,7 +51,7 @@ static LPWSTR loadFile(LPCWSTR path) {
                     if ((u[i]=='\n' && (!i || u[i-1]!='\r')) ||
                         (u[i]=='\r' && u[i+1]!='\n')) k++;
                 }
-                if (k && k <= MAXCHARS && *skipSpace(u)) {
+                if (k && k <= FILELIMIT && *skipSpace(u)) {
                     out = alloc((k+1)*2);
                     int j=0;
                     for (int i=0;i<m;i++) {
@@ -74,14 +68,17 @@ static LPWSTR loadFile(LPCWSTR path) {
     CloseHandle(f);
     return out;
 }
+#include "entry.h"
+static Entry **items, **hits, *current;
 static int __cdecl newestFirst(const void *a, const void *b) {
     Entry *x=*(Entry *const*)a, *y=*(Entry *const*)b;
+    if(x->meta.pin!=y->meta.pin) return y->meta.pin-x->meta.pin;
     int ord=CompareFileTime(&y->time,&x->time);
     return ord ? ord : lstrcmpW(x->file,y->file);
 }
 static void clearData(void) {
     for(int i=0;i<total;i++) {
-        release(items[i]->body);
+        release(items[i]->raw);
         release(items[i]);
     }
     release(items); release(hits);
@@ -107,8 +104,11 @@ static void scan(void) {
         Entry *e=alloc(sizeof(Entry));
         lstrcpyW(e->file,DIR); lstrcatW(e->file,d.cFileName);
         e->time=d.ftLastWriteTime;
-        e->body=loadFile(e->file);
-        if(!e->body) { release(e); skipped++; continue; }
+        e->raw=loadFile(e->file);
+        if(!e->raw) { release(e); skipped++; continue; }
+        describe(e);
+        if(lstrlenW(e->body)>MAXCHARS) { release(e->raw); release(e); skipped++; continue; }
+        uncache(e);
         if(total==cap) {
             cap=cap?cap*2:32;
             Entry **v=alloc(cap*sizeof(*v));
@@ -125,7 +125,7 @@ static void scan(void) {
 }
 static BOOL existingUnchanged(void) {
     LPWSTR latest=loadFile(current->file);
-    BOOL same=latest && CompareStringOrdinal(latest,-1,current->body,-1,FALSE)==CSTR_EQUAL;
+    BOOL same=latest && current->raw && CompareStringOrdinal(latest,-1,current->raw,-1,FALSE)==CSTR_EQUAL;
     release(latest);
     return same;
 }
