@@ -6,6 +6,7 @@ def run(d):
     subprocess.run(['gcc','-Os','-municode','-mwindows','-nostdlib','-include','../tests/target.h',
                     '-Wl,--entry=start','shelf.c','app.res','-o',str(exe),'-lkernel32','-luser32',
                     '-lgdi32','-lshell32','-lole32','-luuid','-lmsvcrt','-lgcc'],cwd=root/'src',check=True)
+    (d/'prompttap.ini').write_bytes(b'[ui]\r\nlanguage=zh\r\n')
     data=d/'prompts';data.mkdir()
     (data/'step.txt').write_text('#!PT1\tT\t测试\t目标测试\n左{cursor}右方',encoding='utf8')
     p=subprocess.Popen([exe])

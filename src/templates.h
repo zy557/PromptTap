@@ -30,14 +30,14 @@ static LPCWSTR parseTemplate(Plan *p) {
                 if(s[end]=='|' && split<0) split=end;
                 end++;
             }
-            if(s[end]!=']') return L"输入变量缺少 ]]，请检查模板。";
+            if(s[end]!=']') return TR(L"输入变量缺少 ]]，请检查模板。",L"Missing ]] in an input field. Check the template.");
             int n=(split<0?end:split)-i-8;
-            if(n<=0 || n>48 || (split>=0 && end-split>257)) return L"变量名称限 1 到 48 个字符，默认值限 256 个字符。";
+            if(n<=0 || n>48 || (split>=0 && end-split>257)) return TR(L"变量名称限 1 到 48 个字符，默认值限 256 个字符。",L"Field names must be 1–48 characters. Defaults can contain up to 256 characters.");
             WCHAR key[49]; lstrcpynW(key,s+i+8,n+1); trim(key);
-            if(!*key) return L"请填写变量名称。";
+            if(!*key) return TR(L"请填写变量名称。",L"Enter a field name.");
             for(kind=0;kind<p->fields;kind++) if(equal(key,p->names[kind])) break;
             if(kind==p->fields) {
-                if(kind>=MAX_FIELDS) return L"每个模板最多可设置 8 个不同的输入项。";
+                if(kind>=MAX_FIELDS) return TR(L"每个模板最多可设置 8 个不同的输入项。",L"Use at most 8 different fields per template.");
                 p->fields++; lstrcpyW(p->names[kind],key);
                 if(split>=0) lstrcpynW(p->values[kind],s+split+1,end-split);
             }
@@ -50,11 +50,11 @@ static LPCWSTR parseTemplate(Plan *p) {
             if(kind<0) { i++; continue; }
             if(kind==CLIP) p->needsClip=TRUE;
             if(kind==CURSOR) {
-                if(cursor) return L"每个模板只能有一个 {cursor}。";
+                if(cursor) return TR(L"每个模板只能有一个 {cursor}。",L"Use only one {cursor} per template.");
                 cursor=TRUE;
             }
         }
-        if(p->count==MAX_TOKENS) return L"模板中的占位符过多。";
+        if(p->count==MAX_TOKENS) return TR(L"模板中的占位符过多。",L"Too many placeholders in this template.");
         p->tokens[p->count++]=(Token){i,end,kind};
         i=end;
     }
@@ -114,9 +114,9 @@ static void preview(HWND h,Plan *p) {
         if(!*skipSpace(p->values[i])) filled=FALSE;
     }
     BOOL ok=expandTemplate(p);
-    SetDlgItemTextW(h,311,ok?p->result:L"展开后超过 200 万字符，请缩短内容。");
-    SetDlgItemTextW(h,310,!filled?L"请填写所有变量":p->back>256?L"光标后超过 256 字符，将停留在末尾":
-        p->needsClip?L"预览 · 已包含剪贴板文本，请确认内容":L"预览 · 填写的内容只用于本次");
+    SetDlgItemTextW(h,311,ok?p->result:TR(L"展开后超过 200 万字符，请缩短内容。",L"The result exceeds two million characters. Shorten the input."));
+    SetDlgItemTextW(h,310,!filled?TR(L"请填写所有变量",L"Fill in all fields"):p->back>256?TR(L"光标后超过 256 字符，将停留在末尾",L"More than 256 characters follow the cursor. Caret will stay at the end."):
+        p->needsClip?TR(L"预览 · 已包含剪贴板文本，请确认内容",L"Preview · Check the included clipboard text"):TR(L"预览 · 填写的内容只用于本次",L"Preview · Values apply only to this use"));
     p->valid=ok && filled && *skipSpace(p->result);
     EnableWindow(GetDlgItem(h,IDOK),p->valid);
 }
@@ -133,9 +133,9 @@ static INT_PTR CALLBACK formProc(HWND h,UINT m,WPARAM w,LPARAM l) {
     if(m==WM_INITDIALOG) {
         p=(Plan*)l; SetWindowLongPtrW(h,DWLP_USER,l);
         p->updating=TRUE;
-        SetWindowTextW(h,L"PromptTap  ·  使用模板");
-        SetDlgItemTextW(h,IDOK,p->paste?L"确认并粘贴":L"确认并复制");
-        SetDlgItemTextW(h,IDCANCEL,L"取消");
+        SetWindowTextW(h,TR(L"PromptTap  ·  使用模板",L"PromptTap  ·  Use template"));
+        SetDlgItemTextW(h,IDOK,p->paste?TR(L"确认并粘贴",L"Paste"):TR(L"确认并复制",L"Copy"));
+        SetDlgItemTextW(h,IDCANCEL,TR(L"取消",L"Cancel"));
         SendDlgItemMessageW(h,311,EM_SETLIMITTEXT,OUTPUT_LIMIT,0);
         int rows=(p->fields+1)/2;
         RECT units={0,0,0,rows*39}; MapDialogRect(h,&units);
@@ -196,7 +196,7 @@ static LPWSTR runTemplate(LPCWSTR text,BOOL paste,int *back) {
     LPCWSTR err=parseTemplate(p);
     LPWSTR result=NULL;
     if(!err && p->needsClip && !(p->clip=textClipboard()))
-        err=L"请先复制一段纯文本（最多 100 万字符），再使用这个模板。";
+        err=TR(L"请先复制一段纯文本（最多 100 万字符），再使用这个模板。",L"Copy up to one million characters of plain text before using this template.");
     if(err) error(err);
     else {
         SYSTEMTIME t; GetLocalTime(&t);
@@ -207,7 +207,7 @@ static LPWSTR runTemplate(LPCWSTR text,BOOL paste,int *back) {
         if(ok==IDOK) {
             result=p->result; p->result=NULL;
             *back=p->back<=256?p->back:0;
-        } else if(ok==-1) error(L"无法打开模板预览。");
+        } else if(ok==-1) error(TR(L"无法打开模板预览。",L"Could not open the template preview."));
     }
     release(p->result); release(p->clip); release(p->tokens); release(p);
     return result;

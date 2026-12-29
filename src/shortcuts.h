@@ -6,35 +6,36 @@
 #define CA(k) BIND(MOD_CONTROL|MOD_ALT,k)
 #define SETTINGS L".\\prompttap.ini"
 enum { SC_TOGGLE=1200, SC_TITLE, SC_SEARCH, SC_NEXT, SC_PREV, SC_EDIT2 };
-typedef struct { int command; LPCWSTR title; WORD initial; } Binding;
+typedef struct { int command; LPCWSTR title,titleEn; WORD initial; } Binding;
 /* Append new actions at the end to keep saved profiles compatible. */
 static const Binding bindings[]={
-    {SC_TOGGLE,L"全局唤起 / 收起",CA('P')},
-    {CMD_PASTE,L"粘贴到原窗口",CS(VK_RETURN)},
-    {CMD_COPY,L"仅复制",BIND(MOD_ALT,VK_RETURN)},
-    {CMD_RAW,L"复制原文",CS('C')},
-    {COPYBTN,L"保存并使用",CT(VK_RETURN)},
-    {CMD_GALLERY,L"浏览模板库",CT('B')},
-    {TEMPLATEBTN,L"模板与变量",CT('T')},
-    {NEW,L"新建",CT('N')},
-    {CMD_DUP,L"创建副本",CT('D')},
-    {SAVE,L"保存",CT('S')},
-    {SC_TITLE,L"编辑标题",VK_F2},
-    {CMD_EDIT,L"编辑正文",CT('E')},
-    {SC_SEARCH,L"搜索词库",CT('F')},
-    {FILTERBTN,L"筛选分类",CT('G')},
-    {CATEGORY,L"设置分类",CT('M')},
-    {CMD_NEWGROUP,L"新建分类",CS('M')},
-    {PINBTN,L"切换置顶",CT('P')},
-    {CMD_FIND,L"在正文查找",CT('L')},
-    {SC_NEXT,L"查找下一处",VK_F3},
-    {SC_PREV,L"查找上一处",BIND(MOD_SHIFT,VK_F3)},
-    {CMD_RELOAD,L"刷新词库",VK_F5},
-    {DELETEBTN,L"移到回收站",VK_F8},
-    {CMD_EXIT,L"退出程序",CT('Q')},
-    {SC_EDIT2,L"编辑正文（备用）",VK_F4},
-    {CMD_KEYS,L"快捷键设置",CT(VK_OEM_COMMA)}
+    {SC_TOGGLE,L"全局唤起 / 收起",L"Show / hide globally",CA('P')},
+    {CMD_PASTE,L"粘贴到原窗口",L"Paste to previous app",CS(VK_RETURN)},
+    {CMD_COPY,L"仅复制",L"Copy only",BIND(MOD_ALT,VK_RETURN)},
+    {CMD_RAW,L"复制原文",L"Copy raw text",CS('C')},
+    {COPYBTN,L"保存并使用",L"Save and use",CT(VK_RETURN)},
+    {CMD_GALLERY,L"浏览模板库",L"Browse templates",CT('B')},
+    {TEMPLATEBTN,L"模板与变量",L"Template options",CT('T')},
+    {NEW,L"新建",L"New",CT('N')},
+    {CMD_DUP,L"创建副本",L"Duplicate",CT('D')},
+    {SAVE,L"保存",L"Save",CT('S')},
+    {SC_TITLE,L"编辑标题",L"Edit title",VK_F2},
+    {CMD_EDIT,L"编辑正文",L"Edit prompt",CT('E')},
+    {SC_SEARCH,L"搜索词库",L"Search library",CT('F')},
+    {FILTERBTN,L"筛选分类",L"Filter categories",CT('G')},
+    {CATEGORY,L"设置分类",L"Set category",CT('M')},
+    {CMD_NEWGROUP,L"新建分类",L"New category",CS('M')},
+    {PINBTN,L"切换置顶",L"Toggle pin",CT('P')},
+    {CMD_FIND,L"在正文查找",L"Find in prompt",CT('L')},
+    {SC_NEXT,L"查找下一处",L"Find next",VK_F3},
+    {SC_PREV,L"查找上一处",L"Find previous",BIND(MOD_SHIFT,VK_F3)},
+    {CMD_RELOAD,L"刷新词库",L"Refresh library",VK_F5},
+    {DELETEBTN,L"移到回收站",L"Move to Trash",VK_F8},
+    {CMD_EXIT,L"退出程序",L"Quit app",CT('Q')},
+    {SC_EDIT2,L"编辑正文（备用）",L"Edit (alternate)",VK_F4},
+    {CMD_KEYS,L"快捷键设置",L"Keyboard shortcuts",CT(VK_OEM_COMMA)}
 };
+static LPCWSTR actionName(int i) { return TR(bindings[i].title,bindings[i].titleEn); }
 #define NKEYS COUNT(bindings)
 typedef struct { WORD key[NKEYS]; } Profile;
 static Profile active;
@@ -51,7 +52,7 @@ static WORD chord(UINT k) {
 }
 static void keyText(WORD code,LPWSTR out) {
     *out=0;
-    if(!code) { lstrcpyW(out,L"未设置"); return; }
+    if(!code) { lstrcpyW(out,TR(L"未设置",L"Unassigned")); return; }
     UINT k=LOBYTE(code),m=HIBYTE(code);
     if(m&MOD_CONTROL) lstrcatW(out,L"Ctrl + ");
     if(m&MOD_ALT) lstrcatW(out,L"Alt + ");
@@ -68,20 +69,20 @@ static void keyText(WORD code,LPWSTR out) {
 static LPCWSTR reserved(WORD code,BOOL global) {
     if(!code) return NULL;
     UINT k=LOBYTE(code),m=HIBYTE(code);
-    if(m&~(MOD_CONTROL|MOD_ALT|MOD_SHIFT)) return L"请使用 Ctrl、Alt 或 Shift。";
+    if(m&~(MOD_CONTROL|MOD_ALT|MOD_SHIFT)) return TR(L"请使用 Ctrl、Alt 或 Shift。",L"Use Ctrl, Alt or Shift.");
     if(code==BIND(MOD_SHIFT,VK_RETURN) || code==VK_RETURN)
-        return L"回车与 Shift + Enter 保留给换行和列表操作。";
+        return TR(L"回车与 Shift + Enter 保留给换行和列表操作。",L"Enter and Shift + Enter are reserved for new lines and list actions.");
     if(code==BIND(MOD_ALT,VK_F4) || code==BIND(MOD_ALT,VK_SPACE) || k==VK_F12 || code==CS(VK_ESCAPE))
-        return L"此组合保留给系统。";
+        return TR(L"此组合保留给系统。",L"This shortcut is reserved by Windows.");
     if(code==CT('C') || code==CT('X') || code==CT('V') || code==CT('A') ||
        code==CT('Y') || code==CT('Z') || code==CS('Z'))
-        return L"请保留常用文字编辑快捷键。";
+        return TR(L"请保留常用文字编辑快捷键。",L"This shortcut is reserved for text editing.");
     if(k>=VK_F1 && k<=VK_F24) return NULL;
-    if(!(m&(MOD_CONTROL|MOD_ALT))) return L"请加上 Ctrl 或 Alt，或使用功能键。";
-    if(global && k==VK_RETURN) return L"全局快捷键请使用字母、数字、空格或功能键。";
+    if(!(m&(MOD_CONTROL|MOD_ALT))) return TR(L"请加上 Ctrl 或 Alt，或使用功能键。",L"Add Ctrl or Alt, or use a function key.");
+    if(global && k==VK_RETURN) return TR(L"全局快捷键请使用字母、数字、空格或功能键。",L"Use a letter, number, space or function key for the global shortcut.");
     if((k>='A' && k<='Z') || (k>='0' && k<='9') || k==VK_RETURN || k==VK_SPACE ||
        (k>=VK_OEM_1 && k<=VK_OEM_3) || (k>=VK_OEM_4 && k<=VK_OEM_7)) return NULL;
-    return L"请选择字母、数字、空格、标点、回车或功能键。";
+    return TR(L"请选择字母、数字、空格、标点、回车或功能键。",L"Choose a letter, digit, space, punctuation, Enter or function key.");
 }
 static int ownerOf(const Profile *p,WORD code,int skip) {
     if(code) for(int i=0;i<NKEYS;i++) if(i!=skip && p->key[i]==code) return i;
@@ -131,8 +132,8 @@ static void appendAction(HMENU m,int cmd,LPCWSTR name) {
 static void updateLabels(void) {
     keyText(actual,hotLabel);
     if(bindingFor(SAVE)) {
-        keyText(bindingFor(SAVE),saveLabel); lstrcatW(saveLabel,L" 保存");
-    } else lstrcpyW(saveLabel,L"编辑后点击保存");
+        keyText(bindingFor(SAVE),saveLabel); lstrcatW(saveLabel,TR(L" 保存",L" to save"));
+    } else lstrcpyW(saveLabel,TR(L"编辑后点击保存",L"Click Save when done"));
     InvalidateRect(win,NULL,TRUE); InvalidateRect(edit,NULL,TRUE);
 }
 /* Acquire a new registration before retiring the old one. On write failure
@@ -143,11 +144,11 @@ static LPCWSTR applyKeys(const Profile *p,BOOL persist) {
     if(actual!=requested) {
         next=requested?(registered==1?2:1):0;
         if(next && !RegisterHotKey(win,next,HIBYTE(requested)|MOD_NOREPEAT,LOBYTE(requested)))
-            return L"全局快捷键已被占用。请换一个组合，原设置仍有效。";
+            return TR(L"全局快捷键已被占用。请换一个组合，原设置仍有效。",L"Global shortcut in use. Choose another. Your old settings still apply.");
     }
     if(persist && !storeKeys(p)) {
         if(next && next!=registered) UnregisterHotKey(win,next);
-        return L"无法写入 prompttap.ini，请检查文件夹权限。";
+        return TR(L"无法写入 prompttap.ini，请检查文件夹权限。",L"Cannot write prompttap.ini. Check permissions.");
     }
     if(registered && registered!=next) UnregisterHotKey(win,registered);
     registered=next; actual=requested; active=*p;
@@ -158,7 +159,7 @@ static void setupHotkey(void) {
     Profile p;
     if(!readKeys(&p)) {
         defaults(&p);
-        error(L"快捷键配置无效，本次使用默认设置。可在“快捷键设置”中重新保存。");
+        error(TR(L"快捷键配置无效，本次使用默认设置。可在“快捷键设置”中重新保存。",L"Invalid shortcut settings. Defaults are active. Save again in Keyboard shortcuts."));
     }
     if(!applyKeys(&p,FALSE)) return;
     WCHAR requested[80],msg[210]; keyText(p.key[0],requested);
@@ -166,18 +167,18 @@ static void setupHotkey(void) {
         if(ownerOf(&p,legacy[i],0)>=0) continue;
         p.key[0]=legacy[i];
         if(!applyKeys(&p,FALSE)) {
-            wsprintfW(msg,L"%s 已被占用，本次使用 %s。可在“快捷键设置”中更换。",requested,hotLabel);
+            wsprintfW(msg,TR(L"%s 已被占用，本次使用 %s。可在“快捷键设置”中更换。",L"%s is busy. Using %s for this session. Change it in Keyboard shortcuts."),requested,hotLabel);
             error(msg); return;
         }
     }
     p.key[0]=0; applyKeys(&p,FALSE);
-    error(L"快捷键已占用。请从通知区域打开 PromptTap 并更改快捷键。");
+    error(TR(L"快捷键已占用。请从通知区域打开 PromptTap 并更改快捷键。",L"No shortcut available. Use the tray icon to set a different shortcut."));
 }
 typedef struct { Profile pending; WNDPROC old; int selected; } KeyEditor;
 static void keyRow(HWND h,KeyEditor *ed,int i,BOOL replace) {
     HWND listbox=GetDlgItem(h,401);
     WCHAR row[144],key[80]; keyText(ed->pending.key[i],key);
-    wsprintfW(row,L"%s\t%s",bindings[i].title,key);
+    wsprintfW(row,L"%s\t%s",actionName(i),key);
     if(replace) SendMessageW(listbox,LB_DELETESTRING,i,0);
     SendMessageW(listbox,LB_INSERTSTRING,i,(LPARAM)row);
 }
@@ -186,9 +187,9 @@ static void keySelection(HWND h,KeyEditor *ed,int row) {
     ed->selected=row;
     SendDlgItemMessageW(h,401,LB_SETCURSEL,row,0);
     WCHAR text[80]; keyText(ed->pending.key[row],text);
-    SetDlgItemTextW(h,402,bindings[row].title);
+    SetDlgItemTextW(h,402,actionName(row));
     SetDlgItemTextW(h,403,text);
-    SetDlgItemTextW(h,407,row==0 && onDemand?L"仅对常驻模式生效。按需模式由桌面快捷方式管理。":L"");
+    SetDlgItemTextW(h,407,row==0 && onDemand?TR(L"仅对常驻模式生效。按需模式由桌面快捷方式管理。",L"On-demand launch uses the Windows desktop shortcut."):L"");
 }
 static void propose(HWND h,KeyEditor *ed,WORD code) {
     int i=ed->selected;
@@ -196,7 +197,7 @@ static void propose(HWND h,KeyEditor *ed,WORD code) {
     if(reason) { SetDlgItemTextW(h,407,reason); return; }
     int used=ownerOf(&ed->pending,code,i);
     if(used>=0) {
-        WCHAR msg[128]; wsprintfW(msg,L"与“%s”冲突。请先清除该项或换一组键。",bindings[used].title);
+        WCHAR msg[128]; wsprintfW(msg,TR(L"与“%s”冲突。请先清除该项或换一组键。",L"Conflicts with “%s”. Clear it first or choose another shortcut."),actionName(used));
         SetDlgItemTextW(h,407,msg); return;
     }
     ed->pending.key[i]=code;
@@ -222,12 +223,12 @@ static INT_PTR CALLBACK keysProc(HWND h,UINT m,WPARAM w,LPARAM l) {
     if(m==WM_INITDIALOG) {
         ed=(KeyEditor*)l; SetWindowLongPtrW(h,DWLP_USER,l);
         ed->pending=active;
-        SetWindowTextW(h,L"PromptTap  ·  快捷键设置");
-        SetDlgItemTextW(h,400,L"选择操作，点击右侧按键框或按 Tab，然后按下新组合。");
-        SetDlgItemTextW(h,404,L"支持 Ctrl、Alt、Shift 组合及功能键。\r\nShift + Enter 保留给换行。");
-        SetDlgItemTextW(h,405,L"清除"); SetDlgItemTextW(h,406,L"恢复此项");
-        SetDlgItemTextW(h,408,L"全部恢复默认");
-        SetDlgItemTextW(h,IDOK,L"保存"); SetDlgItemTextW(h,IDCANCEL,L"取消");
+        SetWindowTextW(h,TR(L"PromptTap  ·  快捷键设置",L"PromptTap  ·  Keyboard shortcuts"));
+        SetDlgItemTextW(h,400,TR(L"选择操作，点击右侧按键框或按 Tab，然后按下新组合。",L"Select an action, click the key box or press Tab, then press a shortcut."));
+        SetDlgItemTextW(h,404,TR(L"支持 Ctrl、Alt、Shift 组合及功能键。\r\nShift + Enter 保留给换行。",L"Use Ctrl, Alt, Shift or function keys.\r\nShift + Enter inserts a new line."));
+        SetDlgItemTextW(h,405,TR(L"清除",L"Clear")); SetDlgItemTextW(h,406,TR(L"恢复此项",L"Restore"));
+        SetDlgItemTextW(h,408,TR(L"全部恢复默认",L"Reset all"));
+        SetDlgItemTextW(h,IDOK,TR(L"保存",L"Save")); SetDlgItemTextW(h,IDCANCEL,TR(L"取消",L"Cancel"));
         int tab=86;
         SendDlgItemMessageW(h,401,LB_SETTABSTOPS,1,(LPARAM)&tab);
         for(int i=0;i<NKEYS;i++) keyRow(h,ed,i,FALSE);
@@ -261,5 +262,5 @@ static INT_PTR CALLBACK keysProc(HWND h,UINT m,WPARAM w,LPARAM l) {
 static void editKeys(void) {
     KeyEditor ed={0};
     if(DialogBoxParamW(GetModuleHandleW(NULL),MAKEINTRESOURCEW(103),win,keysProc,(LPARAM)&ed)==-1)
-        error(L"无法打开快捷键设置。");
+        error(TR(L"无法打开快捷键设置。",L"Could not open keyboard shortcuts."));
 }

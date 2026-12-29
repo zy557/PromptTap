@@ -11,7 +11,7 @@ def run(d):
     data.mkdir()
     (data/'sample.txt').write_text('Alpha',encoding='utf8')
     ini=d/'prompttap.ini'
-    ini.write_bytes(b'[keys]\r\nindex=3\r\npaste=0\r\n')
+    ini.write_bytes(b'[ui]\r\nlanguage=zh\r\n[keys]\r\nindex=3\r\npaste=0\r\n')
     def popup():
         return next((h for h in windows(p.pid) if class_name(h)=='#32770' and ui.IsWindowVisible(h)),None)
     def main():

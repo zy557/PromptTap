@@ -1,68 +1,90 @@
 # PromptTap
 
-**一键呼出，回车复制。** 轻量的 Windows 提示词工具，支持自定义快捷键和 24 个离线模板。
+**简体中文** · [English](./README.en.md)
 
-[下载 Windows x64 便携版](https://github.com/zy557/PromptTap/releases/latest/download/PromptTap-Windows-x64.zip) · [历史版本](https://github.com/zy557/PromptTap/releases) · Windows 10 / 11 · 免安装
+**99.5 KiB 的 Windows 提示词工具。** 按下快捷键，搜两个字，回车复制。常用的提示词保存在本机，解压就能用。
 
-解压后运行 `PromptTap.exe`。按 `Ctrl + Alt + P` 呼出，输入关键词，用 `↑` `↓` 选择，按 `Enter` 复制。置顶优先，其余按最近保存或使用时间排列。
+[**下载 Windows x64 便携版**](https://github.com/zy557/PromptTap/releases/latest/download/PromptTap-Windows-x64.zip) · [历史版本](https://github.com/zy557/PromptTap/releases) · Windows 10 / 11
 
-## 快捷键
+| 主程序 | 托盘私有内存 | 托盘工作集 | 离线模板 |
+| ---: | ---: | ---: | ---: |
+| **99.5 KiB** | **2.46 MiB** | **15.80 MiB** | **24 个，中英双语** |
 
-按 `Ctrl + ,` 或点右上角 **… → 快捷键设置**。选中操作，按 `Tab` 或点击右侧按键框，按下新组合并保存。支持清除、冲突提示和恢复默认设置。
+v1.3.0 本机实测，词库含 100 条提示词，取 5 次启动的中位数。[查看测量方法](#体积与内存)
+
+![PromptTap 中文界面，左侧搜索提示词，右侧查看和编辑正文](./docs/zh.png)
+
+## 第一次用
+
+1. 解压到可写文件夹，运行 `PromptTap.exe`。按 `Ctrl + N` 新建，写好后按 `Ctrl + S` 保存。
+2. 在任意应用按 `Ctrl + Alt + P` 呼出词库。搜「周报」或标题的拼音首字母 `zb`，用 `↑` `↓` 选择，按 `Enter` 复制。
+3. 想直接粘贴到原输入框，按 `Ctrl + Shift + Enter`。用过的提示词会排到前面，置顶条目始终优先。
+
+**切换语言**　点右上角 **EN** 或 **中文**。界面和内置模板立即切换，个人词库和草稿保持原文。下次打开会记住选择。
+
+**自定义按键**　按 `Ctrl + ,` 或点 **… → 快捷键设置** 修改 25 项操作。标题栏显示当前唤起键，截图中的 `Ctrl + Alt + K` 是自定义示例。
+
+## 试试动态模板
+
+复制一段论文摘要，按 `Ctrl + B` 搜「学术润色」。选 **用此模板新建**，按 `Ctrl + S` 保存，再按 `Enter`。输入领域和目标语言，检查预览后复制。原模板会保留，方便下次换一段摘要继续用。
+
+<details>
+<summary>常用快捷键、搜索和变量</summary>
 
 | 操作 | 默认快捷键 |
 | --- | --- |
-| 打开模板库 / 插入变量 | `Ctrl + B` / `Ctrl + T` |
-| 仅复制 / 粘贴到原窗口 | `Alt + Enter` / `Ctrl + Shift + Enter` |
+| 搜索 / 筛选分类 / 置顶 | `Ctrl + F` / `Ctrl + G` / `Ctrl + P` |
+| 编辑标题 / 编辑正文 / 创建副本 | `F2` / `Ctrl + E` / `Ctrl + D` |
+| 设置分类 / 文内查找 | `Ctrl + M` / `Ctrl + L` |
+| 浏览模板 / 插入变量 | `Ctrl + B` / `Ctrl + T` |
+| 仅复制 / 复制模板原文 | `Alt + Enter` / `Ctrl + Shift + C` |
 | 正文换行 | `Enter` 或 `Shift + Enter` |
-| 新建 / 副本 / 保存 | `Ctrl + N` / `Ctrl + D` / `Ctrl + S` |
-| 编辑标题 / 编辑正文 | `F2` / `Ctrl + E` |
-| 搜索 / 文内查找 | `Ctrl + F` / `Ctrl + L` |
-| 筛选分类 / 设置分类 / 置顶 | `Ctrl + G` / `Ctrl + M` / `Ctrl + P` |
 | 收起 / 退出 | `Esc` / `Ctrl + Q` |
 
-> [!TIP]
-> 从 v1.1 升级后，`Shift + Enter` 保留给换行。右下角箭头可切换搜索框和列表的回车行为。常驻唤起键以标题栏显示为准。
+搜索可用空格组合关键词。右下角箭头可更改列表的回车操作。自动粘贴要求原窗口支持 `Ctrl + V`。
 
-## 试用模板
-
-1. 复制一段审稿意见和修改记录，按 `Ctrl + B` 搜索「逐条回复」。
-2. 查看正文和来源，选 **用此模板新建**，按 `Ctrl + S` 加入个人词库。
-3. 按 `Enter`，填写回复语言。确认预览后，复制展开的提示词。填写值不会写回模板。
-
-<details>
-<summary>搜索、模板变量与长文本</summary>
-
-- 空格分隔多个关键词。搜 `lwrs` 可找到标题「论文润色」。模板库还支持按分类和来源查找，例如 `Fabric`。
-- 在模板菜单中启用变量，支持 `[[Input=领域|机器学习]]`、`{clipboard}` / `[[Clipboard]]`、`{date}`、`{time}`、`{datetime}` 和 `{cursor}`。同名输入项只填一次，最多 8 项。`Ctrl + Shift + C` 复制原文。
-- 正文内用 `F3` / `Shift + F3` 查找下一处或上一处。自动粘贴要求原输入框支持 `Ctrl + V`。光标定位最多向左移动 256 步，不同编辑器处理换行和表情的方式可能有差异。
-- 模板预览会显示引用的剪贴板文本。确认使用后，结果会替换剪贴板内容。
+模板支持 `[[Input=领域|机器学习]]`、`{clipboard}`、`[[Clipboard]]`、`{date}`、`{time}`、`{datetime}` 和 `{cursor}`。最多 8 个不同输入项，同名只填一次。粘贴后光标最多向左移动 256 步。预览会显示引用的剪贴板文本，确认后结果会替换剪贴板内容。
 
 </details>
 
 <details>
-<summary>升级、本地存储与智能体写入</summary>
+<summary>升级、本地文件与智能体写入</summary>
 
-退出旧版，替换程序文件，保留 `prompts/` 和 `prompttap.ini`。设置保存在程序旁的 INI 文件里。右上角 **…** 可创建按需启动的桌面快捷方式，此模式的启动键在 Windows 快捷方式属性中修改。
+退出旧版，替换程序文件，保留 `prompts/`、`trash/` 和 `prompttap.ini`。附带的 `PromptTapMini.cmd` 使用 Windows PowerShell 收藏和复制原文，下次打开时跟随主程序语言设置。
 
-每条提示词是 `prompts/` 中的一个 UTF-8 纯文本文件，删除后移到 `trash/`。智能体可直接新建 `.txt`，正文最多 100 万个 UTF-16 单元。没有未保存的编辑时自动刷新。
+每条提示词是 `prompts/` 下的一个 UTF-8 明文 `.txt` 文件，删除后移到 `trash/`。智能体可直接写文件，每条正文最多 100 万个 UTF-16 单元。没有未保存的编辑时，程序会自动刷新。
 
-可选首行格式为 `#!PT1<TAB>标记<TAB>分类<TAB>标题`。将 `<TAB>` 换成实际制表符。标记可用 `-`、`P`（置顶）、`T`（模板）或 `PT`。分类最多 32 字符，标题最多 80 字符。第二行起为正文。无标记的旧文件保持纯文本，标题和分类不进入剪贴板。
+可选首行格式为 `#!PT1<TAB>标记<TAB>分类<TAB>标题`，请用实际制表符替换 `<TAB>`。标记可选 `-`、`P`（置顶）、`T`（模板）或 `PT`。分类和标题分别最多 32 和 80 个字符。第二行起为正文，复制时不带元数据。普通文本不需要首行。
 
 </details>
 
+## 体积与内存
+
+主程序是一个 **101,888 字节** 的原生 Win32 可执行文件。无需安装额外运行环境，管理提示词无需账号或网络。想在用完后退出进程，可通过 **… → 创建按需启动桌面快捷方式** 启用按需模式。启动键由 Windows 快捷方式管理。
+
+| v1.3.0 运行状态 | 私有内存（Private Bytes） | 工作集（Working Set） |
+| --- | ---: | ---: |
+| 打开词库 | 2.51 MiB | 15.84 MiB |
+| 收到托盘 | 2.46 MiB | 15.80 MiB |
+
+私有内存表示进程独占的已提交内存。工作集表示当前驻留在物理内存的页面，包含共享页面。两个指标不能相加。实际占用会随系统和词库变化。
+
 <details>
-<summary>从源码编译</summary>
+<summary>测量方法与源码编译</summary>
 
-安装 MinGW-w64 和 PowerShell 7，确保 `gcc`、`windres` 在 PATH 中。运行 `./src/build.ps1` 即可生成 `PromptTap.exe`。
+在 Windows 11 x64（Build 26300）使用 [测试脚本](./tests/benchmark.py) 启动 5 个独立轮次。每轮读取 100 个各 1 KiB 的 UTF-8 文件，打开和收起各等待 1.5 秒，用 psutil 读取主进程的 `private` 和 `rss`。各列取中位数。[查看原始数据](./docs/benchmark.json)
 
-便携包另附独立脚本 `PromptTapMini.cmd`，使用 Windows PowerShell 收藏和复制正文，共用同一词库。自定义快捷键和模板库由主程序提供。
+安装 MinGW-w64 和 PowerShell 7，将 `gcc` 和 `windres` 加入 PATH，运行 `./src/build.ps1`。复测需安装 Python、psutil、pywin32 和 Pillow，并为测试程序留出 `Ctrl + Alt + K`。
+
+```powershell
+python tests/benchmark.py
+```
 
 </details>
 
 ## 参考与致谢
 
-感谢以下项目的维护者和贡献者。PromptTap 保留原有 6 个示例，参考以下任务和方法重新编写了 18 个中文模板，加入输入项和剪贴板变量。
+感谢以下项目的维护者和贡献者。24 个模板中，6 个为原有示例，18 个参考下列任务重新编写。每个模板都有中英文版本。
 
 | 来源 | 参考内容 | 模板数 | 上游许可 |
 | --- | --- | ---: | --- |

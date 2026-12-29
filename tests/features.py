@@ -8,6 +8,7 @@ def run(d):
     subprocess.run(['gcc','-Os','-municode','-mwindows','-nostdlib','-include','../tests/mock.h',
                     '-Wl,--entry=start','shelf.c','app.res','-o',str(exe),'-lkernel32','-luser32',
                     '-lgdi32','-lshell32','-lole32','-luuid','-lmsvcrt','-lgcc'],cwd=root/'src',check=True)
+    (d/'prompttap.ini').write_bytes(b'[ui]\r\nlanguage=zh\r\n')
     data=d/'prompts';data.mkdir()
     def seed(name,text):
         (data/name).write_bytes(text.encode('utf-8'))

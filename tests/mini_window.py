@@ -7,6 +7,7 @@ import psutil
 root=Path(__file__).resolve().parents[1]
 with tempfile.TemporaryDirectory(dir=root/'tests') as temp:
     dest=Path(temp)
+    (dest/'prompttap.ini').write_bytes(b'[ui]\r\nlanguage=zh\r\n')
     (dest/'prompts').mkdir()
     (dest/'prompts'/'sample.txt').write_text('中文多行提示词\n第二行',encoding='utf8')
     mini=Path(shutil.copy2(root/'PromptTapMini.cmd',dest))

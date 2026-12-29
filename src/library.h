@@ -13,7 +13,7 @@ static void error(LPCWSTR msg) {
 static void *alloc(SIZE_T bytes) {
     void *v = HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, bytes);
     if (!v) {
-        error(L"内存不足，请关闭其他应用后重试。");
+        error(TR(L"内存不足，请关闭其他应用后重试。",L"Close other applications to free memory and try again."));
         ExitProcess(1);
     }
     return v;
@@ -136,7 +136,7 @@ static void makeName(LPWSTR name, LPCWSTR prefix, LPCWSTR ext) {
 }
 static BOOL writeEntry(LPCWSTR body, LPWSTR path, BOOL replace) {
     int n=WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,body,-1,NULL,0,NULL,NULL)-1;
-    if(n<=0 || !*skipSpace(body)) { error(L"请先输入提示词。"); return FALSE; }
+    if(n<=0 || !*skipSpace(body)) { error(TR(L"请先输入提示词。",L"Enter a prompt first.")); return FALSE; }
     CreateDirectoryW(L"prompts",NULL);
     WCHAR tmp[MAX_PATH];
     makeName(tmp,DIR L".writing-",L".tmp");
@@ -150,13 +150,13 @@ static BOOL writeEntry(LPCWSTR body, LPWSTR path, BOOL replace) {
         release(b); CloseHandle(f);
         if(ok && replace && !existingUnchanged()) {
             DeleteFileW(tmp);
-            error(L"原文件刚刚发生变化。请再按一次保存，将内容另存为新条目。");
+            error(TR(L"原文件刚刚发生变化。请再按一次保存，将内容另存为新条目。",L"The original file changed. Save again to create a new entry."));
             return FALSE;
         }
         if(ok && MoveFileExW(tmp,path,MOVEFILE_WRITE_THROUGH|(replace?MOVEFILE_REPLACE_EXISTING:0))) return TRUE;
         DeleteFileW(tmp);
     }
-    error(L"未能保存。请检查词库是否可写、文件是否被占用，或稍后重试。");
+    error(TR(L"未能保存。请检查词库是否可写、文件是否被占用，或稍后重试。",L"Could not save. Check the folder permissions and try again."));
     return FALSE;
 }
 static BOOL touch(Entry *e) {
@@ -169,10 +169,10 @@ static BOOL touch(Entry *e) {
     return ok;
 }
 static BOOL discardEntry(void) {
-    if(!existingUnchanged()) { error(L"原文件已改变或已移走。请刷新词库后重试。"); return FALSE; }
+    if(!existingUnchanged()) { error(TR(L"原文件已改变或已移走。请刷新词库后重试。",L"The file changed or moved. Refresh the library and try again.")); return FALSE; }
     CreateDirectoryW(L"trash",NULL);
     WCHAR dst[MAX_PATH]; makeName(dst,BIN,L".txt");
     if(MoveFileW(current->file,dst)) return TRUE;
-    error(L"移入回收站失败，请检查文件权限。");
+    error(TR(L"移入回收站失败，请检查文件权限。",L"Could not move the file to Trash. Check file permissions."));
     return FALSE;
 }

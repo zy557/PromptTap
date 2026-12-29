@@ -6,18 +6,18 @@ static int exampleIndex(HWND h) {
 }
 static void previewExample(HWND h) {
     int i=exampleIndex(h);
-    BOOL ok=i>=0 && i<COUNT(examples);
+    BOOL ok=i>=0 && i<EXAMPLE_COUNT;
     EnableWindow(GetDlgItem(h,IDOK),ok);
     if(!ok) {
-        SetDlgItemTextW(h,423,L"未找到模板");
-        SetDlgItemTextW(h,424,L"试试其他关键词，或选择“全部分类”。");
+        SetDlgItemTextW(h,423,TR(L"未找到模板",L"No matching templates"));
+        SetDlgItemTextW(h,424,TR(L"试试其他关键词，或选择“全部分类”。",L"Try another keyword or select All categories."));
         SetDlgItemTextW(h,425,L"");
         return;
     }
     const Example *s=examples+i;
     WCHAR label[128]; wsprintfW(label,L"%s  ·  %s",s->name,s->group);
     SetDlgItemTextW(h,423,label); SetDlgItemTextW(h,424,s->text);
-    SetDlgItemTextW(h,425,s->source?s->source:L"PromptTap · 内置示例");
+    SetDlgItemTextW(h,425,s->source?s->source:TR(L"PromptTap · 内置示例",L"PromptTap · Built-in template"));
 }
 static BOOL matchExample(const Example *s,LPCWSTR q) {
     WCHAR initials[80]; int j=0;
@@ -41,7 +41,7 @@ static void filterExamples(HWND h) {
     if(SendDlgItemMessageW(h,421,CB_GETCURSEL,0,0)>0)
         GetDlgItemTextW(h,421,group,COUNT(group));
     SendMessageW(box,LB_RESETCONTENT,0,0);
-    for(int i=0;i<COUNT(examples);i++) {
+    for(int i=0;i<EXAMPLE_COUNT;i++) {
         const Example *s=examples+i;
         if((*group && !equal(group,s->group)) || !matchExample(s,q)) continue;
         LRESULT row=SendMessageW(box,LB_ADDSTRING,0,(LPARAM)s->name);
@@ -49,7 +49,7 @@ static void filterExamples(HWND h) {
     }
     int n=(int)SendMessageW(box,LB_GETCOUNT,0,0);
     if(n>0) SendMessageW(box,LB_SETCURSEL,0,0);
-    wsprintfW(label,L"%d / %d  ·  保存草稿后才会加入词库",n,COUNT(examples));
+    wsprintfW(label,TR(L"%d / %d  ·  保存草稿后才会加入词库",L"%d / %d  ·  Save a draft to add it to your library"),n,EXAMPLE_COUNT);
     SetDlgItemTextW(h,426,label);
     previewExample(h);
 }
@@ -74,14 +74,14 @@ static LRESULT CALLBACK gallerySearch(HWND c,UINT m,WPARAM w,LPARAM l) {
 static INT_PTR CALLBACK galleryProc(HWND h,UINT m,WPARAM w,LPARAM l) {
     (void)l;
     if(m==WM_INITDIALOG) {
-        SetWindowTextW(h,L"PromptTap  ·  模板库");
-        SetDlgItemTextW(h,IDOK,L"用此模板新建");
-        SetDlgItemTextW(h,IDCANCEL,L"取消");
+        SetWindowTextW(h,TR(L"PromptTap  ·  模板库",L"PromptTap  ·  Templates"));
+        SetDlgItemTextW(h,IDOK,TR(L"用此模板新建",L"Use template"));
+        SetDlgItemTextW(h,IDCANCEL,TR(L"取消",L"Cancel"));
         HWND search=GetDlgItem(h,420),combo=GetDlgItem(h,421);
         SendMessageW(search,EM_SETLIMITTEXT,127,0);
-        SendMessageW(search,EM_SETCUEBANNER,TRUE,(LPARAM)L"搜索标题、正文或来源");
-        SendMessageW(combo,CB_ADDSTRING,0,(LPARAM)L"全部分类");
-        for(int i=0;i<COUNT(examples);i++) {
+        SendMessageW(search,EM_SETCUEBANNER,TRUE,(LPARAM)TR(L"搜索标题、正文或来源",L"Search by title, text or source"));
+        SendMessageW(combo,CB_ADDSTRING,0,(LPARAM)TR(L"全部分类",L"All categories"));
+        for(int i=0;i<EXAMPLE_COUNT;i++) {
             LPARAM name=(LPARAM)examples[i].group;
             if(SendMessageW(combo,CB_FINDSTRINGEXACT,-1,name)==CB_ERR)
                 SendMessageW(combo,CB_ADDSTRING,0,name);
@@ -101,7 +101,7 @@ static INT_PTR CALLBACK galleryProc(HWND h,UINT m,WPARAM w,LPARAM l) {
         if(id==422 && note==LBN_SELCHANGE) { previewExample(h); return TRUE; }
         if(id==IDOK || (id==422 && note==LBN_DBLCLK)) {
             int i=exampleIndex(h);
-            if(i>=0 && i<COUNT(examples)) EndDialog(h,i+1);
+            if(i>=0 && i<EXAMPLE_COUNT) EndDialog(h,i+1);
             return TRUE;
         }
     }
@@ -109,6 +109,6 @@ static INT_PTR CALLBACK galleryProc(HWND h,UINT m,WPARAM w,LPARAM l) {
 }
 static void openGallery(void) {
     INT_PTR pick=DialogBoxParamW(GetModuleHandleW(NULL),MAKEINTRESOURCEW(104),win,galleryProc,0);
-    if(pick>0 && pick<=COUNT(examples)) beginDraft(CMD_GALLERY,&examples[pick-1]);
-    if(pick<0) error(L"无法打开模板库。");
+    if(pick>0 && pick<=EXAMPLE_COUNT) beginDraft(CMD_GALLERY,&examples[pick-1]);
+    if(pick<0) error(TR(L"无法打开模板库。",L"Could not open templates."));
 }

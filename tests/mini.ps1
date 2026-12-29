@@ -13,6 +13,7 @@ function Set-Clipboard { param([string]$Value) $script:copied=$Value }
 function Out-GridView {
     param([Parameter(ValueFromPipeline)]$Row, $Title, $OutputMode)
     process {
+        $script:titleSeen=$Title
         if ($Row.ID -eq $script:choose) { $Row }
     }
 }
@@ -40,6 +41,9 @@ try {
     [IO.File]::WriteAllText((Join-Path $scratch.FullName 'prompts\sample.txt'),$tag+[Environment]::NewLine+'{date} 示例')
     & $code
     if ($script:copied -ne '{date} 示例') {throw 'Mini exposed metadata or expanded a variable'}
+    Set-Content -LiteralPath prompttap.ini -Value @('[ui]', 'language=en') -Encoding ascii
+    & $code
+    if ($script:titleSeen -notmatch 'Copy raw text' -or $script:copied -ne '{date} 示例') {throw 'Mini English UI failed'}
     $script:choose=1
     & $code
     $lnk=(Get-ChildItem -LiteralPath $scratch -Filter '*.lnk').FullName

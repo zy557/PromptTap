@@ -84,6 +84,7 @@ def exercise(d):
                        cwd=root/'src',check=True)
     else:
         shutil.copy2(root/'PromptTap.exe',exe)
+    (d/'prompttap.ini').write_bytes(b'[ui]\r\nlanguage=zh\r\n')
     data=d/'prompts'
     data.mkdir()
     p=subprocess.Popen([exe])

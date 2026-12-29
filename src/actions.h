@@ -1,6 +1,6 @@
 /* Menus use standard Windows keyboard navigation. Example prompts are unsaved drafts. */
 typedef struct { LPCWSTR name,group,text,source; } Example;
-static const Example examples[]={
+static const Example examplesZh[]={
     {L"论文精读",L"论文阅读",
      L"请用[[Input=语言|中文]]梳理下文，回答以下问题。\r\n\r\n"
      L"1. 作者试图解决什么问题？相对于已有方法做了什么改变？\r\n"
@@ -24,15 +24,19 @@ static const Example examples[]={
      L"围绕“[[Input=研究主题]]”，把下面的想法拆成一个可验证的假设。给出最小实验、对照组、主要指标和足以否定假设的结果。\r\n\r\n{cursor}"},
 #include "catalog.h"
 };
-static LPCWSTR inserts[]={L"[[Input=变量名|默认值]]",L"{clipboard}",L"{date}",L"{time}",L"{datetime}",L"{cursor}"};
+#include "catalog_en.h"
+#define EXAMPLE_COUNT COUNT(examplesZh)
+_Static_assert(COUNT(examplesEn)==EXAMPLE_COUNT,"Missing English templates");
+static const Example *examples=examplesZh;
+static LPCWSTR inserts[]={L"",L"{clipboard}",L"{date}",L"{time}",L"{datetime}",L"{cursor}"};
 static WCHAR findText[256];
 typedef struct { LPCWSTR caption; LPWSTR value; int capacity; } Question;
 static INT_PTR CALLBACK askProc(HWND h,UINT m,WPARAM w,LPARAM l) {
     Question *q=(Question*)GetWindowLongPtrW(h,DWLP_USER);
     if(m==WM_INITDIALOG) {
         q=(Question*)l; SetWindowLongPtrW(h,DWLP_USER,l);
-        SetWindowTextW(h,q->caption); SetDlgItemTextW(h,IDOK,L"确定");
-        SetDlgItemTextW(h,IDCANCEL,L"取消");
+        SetWindowTextW(h,q->caption); SetDlgItemTextW(h,IDOK,TR(L"确定",L"OK"));
+        SetDlgItemTextW(h,IDCANCEL,TR(L"取消",L"Cancel"));
         SendDlgItemMessageW(h,301,EM_SETLIMITTEXT,q->capacity-1,0);
         SetDlgItemTextW(h,301,q->value);
         SendDlgItemMessageW(h,301,EM_SETSEL,0,-1);
@@ -56,7 +60,7 @@ static void findInside(BOOL prompt,BOOL reverse) {
     if(!GetWindowTextLengthW(edit)) return;
     if(prompt || !*findText) {
         if(GetWindowTextLengthW(query)) GetWindowTextW(query,findText,COUNT(findText));
-        if(!ask(L"在正文中查找",findText,COUNT(findText))) return;
+        if(!ask(TR(L"在正文中查找",L"Find in prompt"),findText,COUNT(findText))) return;
     }
     DWORD a=0,b=0;
     SendMessageW(edit,EM_GETSEL,(WPARAM)&a,(LPARAM)&b);
@@ -69,7 +73,7 @@ static void findInside(BOOL prompt,BOOL reverse) {
     }
     if(off<0) off=FindStringOrdinal(reverse?FIND_FROMEND:FIND_FROMSTART,body,-1,findText,-1,TRUE);
     release(body);
-    if(off<0) { error(L"正文中没有找到这个词。"); return; }
+    if(off<0) { error(TR(L"正文中没有找到这个词。",L"No matches in this prompt.")); return; }
     SetFocus(edit);
     SendMessageW(edit,EM_SETSEL,off,off+lstrlenW(findText));
     SendMessageW(edit,EM_SCROLLCARET,0,0);
@@ -94,7 +98,7 @@ static void setGroup(LPCWSTR s) {
 }
 static void newGroup(void) {
     WCHAR name[GROUPLEN+1]={0};
-    if(ask(L"输入分类名称   ·   最多 32 个字符",name,COUNT(name))) setGroup(name);
+    if(ask(TR(L"输入分类名称   ·   最多 32 个字符",L"Category name  ·  Up to 32 characters"),name,COUNT(name))) setGroup(name);
 }
 static void changeView(int target,LPCWSTR name) {
     WCHAR copy[GROUPLEN+1]; lstrcpynW(copy,name,COUNT(copy));
@@ -104,10 +108,10 @@ static void changeView(int target,LPCWSTR name) {
 static void groups(BOOL assigning) {
     HMENU m=CreatePopupMenu();
     if(assigning) {
-        appendAction(m,CMD_NEWGROUP,L"新分类…");
-        AppendMenuW(m,MF_STRING|(!*draft.group?MF_CHECKED:0),CMD_GROUP,L"未分类");
+        appendAction(m,CMD_NEWGROUP,TR(L"新分类…",L"New category…"));
+        AppendMenuW(m,MF_STRING|(!*draft.group?MF_CHECKED:0),CMD_GROUP,TR(L"未分类",L"Unfiled"));
     } else {
-        LPCWSTR names[]={L"全部分类",L"仅置顶",L"仅模板",L"未分类"};
+        LPCWSTR names[]={TR(L"全部分类",L"All categories"),TR(L"仅置顶",L"Pinned only"),TR(L"仅模板",L"Templates only"),TR(L"未分类",L"Unfiled")};
         for(int i=0;i<COUNT(names);i++) AppendMenuW(m,MF_STRING|(i==view?MF_CHECKED:0),CMD_FILTER+i,names[i]);
     }
     LPWSTR *names=alloc((total+1)*sizeof(LPWSTR));
@@ -139,22 +143,22 @@ static void groups(BOOL assigning) {
 }
 static void templateMenu(void) {
     HMENU m=CreatePopupMenu();
-    appendAction(m,CMD_GALLERY,L"浏览模板库…");
-    AppendMenuW(m,MF_STRING|(draft.tmpl?MF_CHECKED:0),CMD_ENABLE,L"启用模板变量");
+    appendAction(m,CMD_GALLERY,TR(L"浏览模板库…",L"Browse templates…"));
+    AppendMenuW(m,MF_STRING|(draft.tmpl?MF_CHECKED:0),CMD_ENABLE,TR(L"启用模板变量",L"Enable template variables"));
     AppendMenuW(m,MF_SEPARATOR,0,NULL);
-    LPCWSTR labels[]={L"输入项\t[[Input=变量名|默认值]]",L"剪贴板\t{clipboard}",L"日期\t{date}",
-        L"时间\t{time}",L"日期和时间\t{datetime}",L"粘贴后光标\t{cursor}"};
+    LPCWSTR labels[]={TR(L"输入项\t[[Input=变量名|默认值]]",L"Input\t[[Input=Field|Default]]"),TR(L"剪贴板\t{clipboard}",L"Clipboard\t{clipboard}"),TR(L"日期\t{date}",L"Date\t{date}"),
+        TR(L"时间\t{time}",L"Time\t{time}"),TR(L"日期和时间\t{datetime}",L"Date and time\t{datetime}"),TR(L"粘贴后光标\t{cursor}",L"Cursor after paste\t{cursor}")};
     for(int i=0;i<COUNT(labels);i++) AppendMenuW(m,MF_STRING,CMD_INSERT+i,labels[i]);
     int id=runMenu(m,TEMPLATEBTN);
     if(id) command(id);
 }
 static void actionMenu(void) {
     HMENU m=CreatePopupMenu();
-    appendAction(m,CMD_COPY,L"仅复制");
-    appendAction(m,CMD_PASTE,L"粘贴到原窗口");
-    appendAction(m,CMD_RAW,L"复制原文（不展开）");
+    appendAction(m,CMD_COPY,TR(L"仅复制",L"Copy only"));
+    appendAction(m,CMD_PASTE,TR(L"粘贴到原窗口",L"Paste to previous app"));
+    appendAction(m,CMD_RAW,TR(L"复制原文（不展开）",L"Copy raw text"));
     AppendMenuW(m,MF_SEPARATOR,0,NULL);
-    AppendMenuW(m,MF_STRING|(pasteDefault?MF_CHECKED:0),CMD_DEFAULT,L"回车默认粘贴");
+    AppendMenuW(m,MF_STRING|(pasteDefault?MF_CHECKED:0),CMD_DEFAULT,TR(L"回车默认粘贴",L"Paste on Enter"));
     int id=runMenu(m,ACTIONS);
     if(id) command(id);
 }
@@ -165,7 +169,7 @@ static void beginDraft(int id,const Example *s) {
     if(id==CMD_DUP) {
         if(!current) return;
         meta=current->meta; meta.pin=FALSE;
-        lstrcpynW(meta.title,current->head,TITLELEN-4); lstrcatW(meta.title,L" · 副本");
+        lstrcpynW(meta.title,current->head,TITLELEN-6); lstrcatW(meta.title,TR(L" · 副本",L" · Copy"));
         body=contents(edit);
     } else if(s) {
         lstrcpyW(meta.title,s->name); lstrcpyW(meta.group,s->group); meta.tmpl=TRUE;
